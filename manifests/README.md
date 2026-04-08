@@ -178,6 +178,10 @@ Verify the ECK operator is installed:
 kubectl get pods -n elastic-system
 ```
 
+```bash
+ sudo elastic-agent enroll   --fleet-server-es=https://localhost:9200   --fleet-server-service-token=AAEAAWVsYXN0aWMvZmxlZXQtc2VydmVyL3Rva2VuLTE3NzU2NzU4NDIzNzU6Q0h0TnlrX3VTNHFXWGFvQnUtZUhMZw --fleet-server-policy=8a23ff31-4b16-4c76-93db-195c9da7c9cb  --fleet-server-insecure-http   --fleet-server-es-insecure
+```
+
 ### No Initial Master Nodes
 
 Elasticsearch requires a minimum number of nodes. For a single-node cluster, ensure `discovery.type: single-node` or adjust node configuration in the manifest.
