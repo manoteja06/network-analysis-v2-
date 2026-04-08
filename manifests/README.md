@@ -83,7 +83,7 @@ kubectl get pods -n elastic-stack
 Elasticsearch is only accessible within the cluster by default. To access it locally:
 
 ```bash
-kubectl port-forward -n elastic-stack elasticsearch/quickstart 9200:9200
+kubectl port-forward -n elastic-stack svc/quickstart-es-http 9200:9200
 ```
 
 Then access it at `https://localhost:9200`
