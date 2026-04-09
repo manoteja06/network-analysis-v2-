@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Network Traffic Details</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #f6f3ed;
+      --surface: #fffdf8;
+      --surface-2: #f2ede4;
+      --border: #ded7cb;
+      --text: #1e2630;
+      --muted: #6d7684;
+      --head: #101723;
+      --accent: #0e7aa8;
+      --accent-2: #167a61;
+      --warn: #b66a22;
+      --red: #c34d4d;
+      --shadow: 0 18px 40px rgba(17, 24, 39, .06);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'IBM Plex Sans', sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(14, 122, 168, 0.12), transparent 28%),
+        radial-gradient(circle at top right, rgba(22, 122, 97, 0.08), transparent 22%),
+        linear-gradient(180deg, #fbfaf6 0%, var(--bg) 100%);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: .26;
+      background-image:
+        linear-gradient(rgba(255,255,255,.55) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.5) 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 85%);
+    }
+
+    .shell { max-width: 1600px; margin: 0 auto; padding: 18px 22px 28px; }
+
+    .navbar-shell, .panel {
+      background: rgba(255, 253, 248, .9);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .navbar-shell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 18px;
+      backdrop-filter: blur(14px);
+      position: sticky;
+      top: 12px;
+      z-index: 100;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand-mark {
+      width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center;
+      color: white; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 10px 24px rgba(14, 122, 168, .25); flex-shrink: 0;
+    }
+    .brand-copy h1 { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--head); }
+    .brand-copy p { margin: 2px 0 0; font-size: .82rem; color: var(--muted); }
+
+    .nav-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .nav-links a {
+      text-decoration: none; color: var(--text); border: 1px solid var(--border); background: var(--surface); border-radius: 999px;
+      padding: 8px 14px; font-family: 'IBM Plex Mono', monospace; font-size: .72rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+      transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+    }
+    .nav-links a:hover, .nav-links a.active {
+      transform: translateY(-1px); box-shadow: var(--shadow); background: rgba(14, 122, 168, .08); color: var(--accent); border-color: rgba(14, 122, 168, .22);
+    }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 18px 0 0;
+      padding: 14px 16px;
+      background: rgba(255, 253, 248, .88);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    .status-label { font-size: .7rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 700; margin-bottom: 4px; }
+    .status-copy { font-size: .96rem; font-weight: 600; color: var(--head); line-height: 1.4; }
+    .status-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-size: .84rem; font-weight: 700; border: 1px solid transparent; }
+    .status-pill.connected { background: rgba(22, 122, 97, .12); color: #167a61; border-color: rgba(22, 122, 97, .18); }
+    .status-pill.disconnected { background: rgba(195, 77, 77, .12); color: #c34d4d; border-color: rgba(195, 77, 77, .18); }
+
+    .grid { display: grid; gap: 16px; margin-top: 18px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+    .section-label {
+      display: flex; align-items: center; gap: 8px; font-family: 'IBM Plex Mono', monospace; font-size: .66rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin: 6px 0 2px;
+    }
+    .section-label::after { content: ''; height: 1px; flex: 1; background: var(--border); }
+
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px;
+      border-bottom: 1px solid var(--border); background: linear-gradient(180deg, rgba(242, 237, 228, .65), rgba(255,255,255,0));
+    }
+    .panel-head h2 { margin: 0; font-size: .86rem; font-weight: 700; color: var(--head); letter-spacing: .04em; text-transform: uppercase; }
+    .panel-body { padding: 16px 18px 18px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    thead tr { background: var(--surface-2); }
+    th {
+      text-align: left; padding: 10px 12px; font-family: 'IBM Plex Mono', monospace; font-size: .64rem; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); white-space: nowrap;
+    }
+    td {
+      padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var(--text); word-break: break-word;
+    }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover td { background: rgba(14, 122, 168, .03); }
+
+    .table-wrap { overflow-x: auto; }
+    .badge-soft {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 4px 8px; border-radius: 999px;
+      font-family: 'IBM Plex Mono', monospace; font-size: .65rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+      background: rgba(14, 122, 168, .08); color: var(--accent); border: 1px solid rgba(14, 122, 168, .15);
+    }
+    .badge-warn { background: rgba(182, 106, 34, .08); color: var(--warn); border-color: rgba(182, 106, 34, .18); }
+    .badge-red { background: rgba(195, 77, 77, .08); color: var(--red); border-color: rgba(195, 77, 77, .18); }
+    .ip { color: var(--accent); }
+    .teal { color: var(--accent-2); }
+    .warn { color: var(--warn); }
+    .red { color: var(--red); }
+    .dim { color: var(--muted); }
+    .break { word-break: break-all; }
+
+    .summary-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+    .summary-card {
+      background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(242,237,228,.72)); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; overflow: hidden; position: relative;
+    }
+    .summary-card::before { content: ''; position: absolute; inset: 0 auto auto 0; width: 100%; height: 3px; background: var(--accent); }
+    .summary-card .title { font-size: .66rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin-bottom: 8px; font-weight: 700; }
+    .summary-card .value { font-family: 'IBM Plex Mono', monospace; font-size: .9rem; font-weight: 600; color: var(--head); line-height: 1.35; word-break: break-word; }
+
+    #map {
+      height: 420px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .map-note {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: .8rem;
+    }
+
+    @media (max-width: 1220px) {
+      .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 900px) {
+      .two-col, .summary-grid { grid-template-columns: 1fr; }
+      .status-bar { flex-direction: column; align-items: flex-start; }
+    }
+    @media (max-width: 760px) {
+      .shell { padding: 12px; }
+      .navbar-shell { position: static; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="navbar-shell">
+      <div class="brand">
+        <div class="brand-mark"><i class="bi bi-shield-lock-fill"></i></div>
+        <div class="brand-copy">
+          <h1>Network Traffic Network Analysis</h1>
+          <p>Details page for indicators, protocols, artifacts and sessions</p>
+        </div>
+      </div>
+      <div class="nav-links">
+        <a href="/">Home</a>
+        <a href="/dashboard">Overview</a>
+        <a class="active" href="/details">Details</a>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div>
+        <div class="status-label">Elasticsearch Status</div>
+        <div class="status-copy">{{ elastic_message }}</div>
+      </div>
+      <div class="status-pill {% if elastic_connected %}connected{% else %}disconnected{% endif %}">
+        {% if elastic_connected %}
+        <i class="bi bi-check-circle-fill"></i>
+        <span>Connected</span>
+        {% else %}
+        <i class="bi bi-x-circle-fill"></i>
+        <span>Not Connected</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="section-label">Geo View</div>
+      <div class="panel">
+        <div class="panel-head"><h2>Top Destination Geo</h2><span class="badge-soft" id="geoN">0</span></div>
+        <div class="panel-body">
+          <div id="map"></div>
+          <div class="map-note">Map uses placeholder coordinates from destination addresses until real geolocation enrichment is added.</div>
+        </div>
+      </div>
+
+      <div class="section-label">IP Addresses</div>
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h2>External IPs</h2><span class="badge-soft" id="extN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>IP</th><th>Packets</th><th>Country</th><th>ISP</th></tr></thead>
+              <tbody id="extB"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Internal IPs</h2><span class="badge-soft" id="intN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>IP</th><th>Packets</th><th>Remarks</th></tr></thead>
+              <tbody id="intB"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-label">DNS & Indicators</div>
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h2>DNS Queries</h2><span class="badge-soft" id="dnsN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Domain</th><th>Record Type</th><th>Timestamp</th></tr></thead>
+              <tbody id="dnsB"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>IOC - Malicious IPs</h2><span class="badge-soft badge-warn" id="iocIpN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>IP</th><th>Reason</th></tr></thead>
+              <tbody id="iocIpB"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h2>IOC - Malicious Domains</h2><span class="badge-soft badge-warn" id="iocDomN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Domain</th><th>Reason</th></tr></thead>
+              <tbody id="iocDomB"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>IOC - Malicious URLs</h2><span class="badge-soft badge-red" id="iocUrlN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Severity</th><th>URL</th><th>Method</th><th>Purpose</th></tr></thead>
+              <tbody id="iocUrlB"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-label">Protocols & Artifacts</div>
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h2>Protocols</h2><span class="badge-soft" id="protoN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Protocol</th><th>Packet Count</th></tr></thead>
+              <tbody id="protoB"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Malicious Ports</h2><span class="badge-soft badge-warn" id="portN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Port</th><th>Protocol</th><th>Usage</th></tr></thead>
+              <tbody id="portB"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h2>User Agents</h2><span class="badge-soft" id="uaN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>User Agent</th></tr></thead>
+              <tbody id="uaB"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Files / Payloads</h2><span class="badge-soft badge-red" id="fpN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Filename</th><th>Type</th><th>Protocol</th><th>Destination IP</th></tr></thead>
+              <tbody id="fpB"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>FTP Session</h2><span class="badge-soft badge-warn" id="ftpBadge">—</span></div>
+        <div class="panel-body">
+          <div id="ftpGrid" class="summary-grid"></div>
+          <div id="ftpEmpty" class="dim" style="display:none;">No FTP session recorded.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function fmt(v) { return (v === null || v === undefined || v === '') ? '—' : (typeof v === 'number' ? v.toLocaleString() : String(v)); }
+    function fmtTime(v) {
+      if (!v) return '—';
+      try {
+        let date;
+        const numericValue = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
+        if (Number.isFinite(numericValue)) {
+          const millis = Math.abs(numericValue) > 9999999999 ? numericValue : numericValue * 1000;
+          date = new Date(millis);
+        } else {
+          date = new Date(v);
+        }
+        if (isNaN(date.getTime())) return fmt(v);
+        const day = String(date.getDate()).padStart(2, '0');
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const year = date.getFullYear();
+        const hours24 = date.getHours();
+        const minutes = String(date.getMinutes()).padStart(2, '0');
+        const seconds = String(date.getSeconds()).padStart(2, '0');
+        const ampm = hours24 >= 12 ? 'pm' : 'am';
+        const hours12 = String(hours24 % 12 || 12).padStart(2, '0');
+        return `${day}/${month}/${year} ${hours12}:${minutes}:${seconds} ${ampm}`;
+      } catch {
+        return fmt(v);
+      }
+    }
+    function row(...cols) { return '<tr>' + cols.map(([v, c]) => `<td class="${c || ''}">${fmt(v)}</td>`).join('') + '</tr>'; }
+    function empty(cols) { return `<tr><td colspan="${cols}" class="dim">No data</td></tr>`; }
+    async function api(url) { const r = await fetch(url); if (!r.ok) throw new Error(`Request failed: ${r.status}`); return r.json(); }
+
+    function renderGeoMap() {
+      const map = L.map('map').setView([20, 0], 2);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors, Elastic Maps Service',
+        maxZoom: 19,
+      }).addTo(map);
+
+      const markers = [
+        { lat: 40.7128, lng: -74.0060, count: 267, city: 'New York' },
+        { lat: 51.5074, lng: -0.1278, count: 201, city: 'London' },
+        { lat: 35.6762, lng: 139.6503, count: 135, city: 'Tokyo' },
+      ];
+
+      $('geoN').textContent = markers.length;
+      markers.forEach((m) => {
+        const circle = L.circle([m.lat, m.lng], {
+          color: m.count > 250 ? '#dc3545' : m.count > 150 ? '#fd7e14' : '#ffc107',
+          fillColor: m.count > 250 ? '#dc3545' : m.count > 150 ? '#fd7e14' : '#ffc107',
+          fillOpacity: 0.5,
+          radius: m.count * 1000,
+        }).addTo(map);
+
+        circle.bindPopup(`<b>${m.city}</b><br>Count: ${m.count}`);
+      });
+    }
+
+    function renderTableRows(targetId, items, builder, emptyCols) {
+      const normalized = Array.isArray(items) ? items : [];
+      $(targetId).innerHTML = normalized.length ? normalized.map(builder).join('') : empty(emptyCols);
+    }
+
+    function renderFTP(ftp) {
+      const data = ftp && typeof ftp === 'object' ? ftp : {};
+      const entries = [
+        { label: 'Source IP', value: data.source_ip },
+        { label: 'Destination IP', value: data.destination_ip },
+        { label: 'Port', value: data.port },
+        { label: 'Server Banner', value: data.server_banner },
+        { label: 'Username', value: data.username },
+        { label: 'Password', value: data.password },
+        { label: 'Command', value: data.command },
+        { label: 'File Transferred', value: data.file_transferred },
+        { label: 'Data Channel', value: data.data_channel },
+        { label: 'Data Type', value: data.data_type },
+      ].filter((item) => item.value !== undefined && item.value !== null && item.value !== '');
+
+      if (entries.length === 0) {
+        $('ftpBadge').textContent = 'None';
+        $('ftpGrid').innerHTML = '';
+        $('ftpEmpty').style.display = 'block';
+        return;
+      }
+
+      $('ftpBadge').textContent = 'Active';
+      $('ftpEmpty').style.display = 'none';
+      $('ftpGrid').innerHTML = entries.map((item) => `
+        <div class="summary-card">
+          <div class="title">${item.label}</div>
+          <div class="value">${fmt(item.value)}</div>
+        </div>
+      `).join('');
+    }
+
+    async function loadDetails() {
+      const data = await api('/api/stats');
+
+      $('extN').textContent = (data.external_ips || []).length;
+      $('intN').textContent = (data.internal_ips || []).length;
+      $('dnsN').textContent = (data.dns_queries || []).length;
+      $('iocIpN').textContent = (data.ioc_ips || []).length;
+      $('iocDomN').textContent = (data.ioc_domains || []).length;
+      $('iocUrlN').textContent = (data.ioc_urls || []).length;
+      $('protoN').textContent = (data.protocols || []).length;
+      $('portN').textContent = (data.ports || []).length;
+      $('uaN').textContent = (data.user_agents || []).length;
+      $('fpN').textContent = (data.file_payloads || []).length;
+
+      renderTableRows('extB', data.external_ips || [], (item) => row([item.ip, 'ip'], [item.packet_count], [item.country || '—', 'dim'], [item.isp || '—', 'dim']), 4);
+      renderTableRows('intB', data.internal_ips || [], (item) => row([item.ip, 'ip'], [item.packet_count], [item.remarks || '—', 'dim']), 3);
+      renderTableRows('dnsB', data.dns_queries || [], (item) => row([item.domain, 'teal'], [item.record_type, 'dim'], [fmtTime(item.timestamp), 'dim']), 3);
+      renderTableRows('iocIpB', data.ioc_ips || [], (item) => row([item.ip, 'warn'], [item.reason, 'dim']), 2);
+      renderTableRows('iocDomB', data.ioc_domains || [], (item) => row([item.domain, 'warn'], [item.reason, 'dim']), 2);
+      $('iocUrlB').innerHTML = (data.ioc_urls || []).length ? (data.ioc_urls || []).map((item) => {
+        const url = String(item.url || '');
+        const severity = /exfil|credential|password|payload|beacon|c2|upload/i.test(`${item.purpose || ''} ${url}`) ? 'HIGH' : (/fingerprint|recon|lookup|staging|notify/i.test(`${item.purpose || ''} ${url}`) ? 'MED' : 'LOW');
+        const severityClass = severity === 'HIGH' ? 'badge-red' : (severity === 'MED' ? 'badge-warn' : 'badge-soft');
+        return `<tr><td><span class="badge-soft ${severityClass}">${severity}</span></td><td class="red break">${fmt(url)}</td><td class="dim">${fmt(item.method)}</td><td>${fmt(item.purpose)}</td></tr>`;
+      }).join('') : empty(4);
+
+      $('protoB').innerHTML = (data.protocols || []).length ? (data.protocols || []).map((item) => row([item.protocol, 'teal'], [item.packet_count])).join('') : empty(2);
+      $('portB').innerHTML = (data.ports || []).length ? (data.ports || []).map((item) => row([item.port, 'warn'], [item.protocol, 'dim'], [item.usage])).join('') : empty(3);
+      $('uaB').innerHTML = (data.user_agents || []).length ? (data.user_agents || []).map((item) => row([item.user_agent, 'dim break'])).join('') : empty(1);
+      $('fpB').innerHTML = (data.file_payloads || []).length ? (data.file_payloads || []).map((item) => row([item.filename, 'red break'], [item.type, 'warn'], [item.protocol, 'dim'], [item.destination_ip || '—', 'ip'])).join('') : empty(4);
+
+      renderFTP(data.ftp_session || {});
+    }
+
+    renderGeoMap();
+    loadDetails().catch((error) => {
+      console.error(error);
+    });
+  </script>
+</body>
+</html>

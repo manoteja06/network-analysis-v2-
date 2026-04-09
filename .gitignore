@@ -1,4 +1,5 @@
-.idea
-logs
-pcap-env
+myenv/
+*.log
+pcap-env/zeek_logs/
+pcap-env/zeek_uploads/
 data
