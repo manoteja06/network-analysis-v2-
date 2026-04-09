@@ -1,5 +1,5 @@
 myenv/
 *.log
-pcap-env/zeek_logs/
-pcap-env/zeek_uploads/
+flask-app/zeek_logs/
+flask-app/zeek_uploads/
 data
