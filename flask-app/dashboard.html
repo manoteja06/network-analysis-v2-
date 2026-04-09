@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zeek Dashboard - Network Analysis</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #006bb4;
+            --header-bg: #f8f9fa;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            overflow-x: hidden;
+            background: #f5f7fa;
+        }
+        
+        .main-content {
+            min-height: 100vh;
+            background: #f5f7fa;
+        }
+        
+        .top-header {
+            background: white;
+            border-bottom: 1px solid #e3e6ea;
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        
+        .breadcrumb {
+            margin: 0;
+            background: none;
+            padding: 0;
+            font-size: 0.9rem;
+        }
+        
+        .header-actions {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+        
+        .btn-header {
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            border: 1px solid #ddd;
+            background: white;
+            transition: all 0.2s;
+        }
+        
+        .btn-header:hover {
+            background: #f8f9fa;
+        }
+        
+        .btn-refresh {
+            background: var(--primary-color);
+            color: white;
+            border: none;
+        }
+        
+        .btn-refresh:hover {
+            background: #005a94;
+            color: white;
+        }
+        
+        .dashboard-content {
+            padding: 25px 30px;
+        }
+        
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+            gap: 20px;
+        }
+        
+        .card {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            border: 1px solid #e3e6ea;
+            overflow: hidden;
+        }
+        
+        .card-header {
+            padding: 15px 20px;
+            border-bottom: 1px solid #e3e6ea;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #fafbfc;
+        }
+        
+        .card-title {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: #2c3e50;
+            margin: 0;
+        }
+        
+        .card-body {
+            padding: 20px;
+        }
+        
+        .full-width { grid-column: span 12; }
+        .third-width { grid-column: span 4; }
+        .quarter-width { grid-column: span 3; }
+        
+        .chart-container {
+            position: relative;
+            height: 250px;
+        }
+        
+        .chart-container-large {
+            position: relative;
+            height: 300px;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 20px;
+        }
+
+        .metrics-grid .card {
+            grid-column: auto;
+        }
+
+        .breakdown-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 20px;
+        }
+
+        .breakdown-grid .card {
+            height: 100%;
+        }
+
+        #map {
+            height: 400px;
+            border-radius: 6px;
+        }
+
+        .db-status-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 20px;
+            padding: 16px 20px;
+            background: white;
+            border: 1px solid #e3e6ea;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+
+        .db-status-copy .db-status-label {
+            font-size: 0.75rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #006bb4;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        .db-status-copy .db-status-text {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: #2c3e50;
+        }
+
+        .db-status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .db-status-pill.connected {
+            background: rgba(25, 135, 84, 0.14);
+            color: #198754;
+        }
+
+        .db-status-pill.disconnected {
+            background: rgba(220, 53, 69, 0.14);
+            color: #dc3545;
+        }
+        
+        .stat-card {
+            text-align: center;
+            padding: 20px;
+        }
+        
+        .stat-value {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--primary-color);
+            margin-bottom: 5px;
+        }
+        
+        .stat-label {
+            color: #6c757d;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 15px;
+            font-size: 0.85rem;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+        }
+        
+        .data-table {
+            width: 100%;
+            font-size: 0.85rem;
+        }
+        
+        .data-table th {
+            background: #f8f9fa;
+            padding: 12px;
+            text-align: left;
+            font-weight: 600;
+            color: #2c3e50;
+            border-bottom: 2px solid #e3e6ea;
+        }
+        
+        .data-table td {
+            padding: 12px;
+            border-bottom: 1px solid #e3e6ea;
+        }
+        
+        .data-table tbody tr:hover {
+            background: #f8f9fa;
+        }
+        
+        .badge {
+            font-size: 0.75rem;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #6c757d;
+        }
+
+        .recent-pagination {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-top: 12px;
+        }
+
+        .recent-pagination .page-info {
+            color: #6c757d;
+            font-size: 0.85rem;
+        }
+        
+        .spinner-border {
+            width: 3rem;
+            height: 3rem;
+        }
+        
+        @media (max-width: 1200px) {
+            .third-width, .quarter-width {
+                grid-column: span 12;
+            }
+
+            .metrics-grid,
+            .breakdown-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 900px) {
+            .metrics-grid,
+            .breakdown-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="main-content">
+        <div class="top-header">
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb">
+                    <li class="breadcrumb-item active">Zeek Dashboard</li>
+                </ol>
+            </nav>
+            
+            <div class="header-actions">
+                <button class="btn btn-header" id="fullscreenBtn" type="button">
+                    <i class="bi bi-arrows-fullscreen"></i> Full screen
+                </button>
+                <button class="btn btn-header btn-refresh" id="refreshBtn" type="button">
+                    <i class="bi bi-arrow-clockwise"></i> Refresh
+                </button>
+            </div>
+        </div>
+        
+        <div class="dashboard-content">
+            <div class="db-status-banner">
+                <div class="db-status-copy">
+                    <div class="db-status-label">Elasticsearch Status</div>
+                    <div class="db-status-text">{{ elastic_message }}</div>
+                </div>
+                <div class="db-status-pill {% if elastic_connected %}connected{% else %}disconnected{% endif %}">
+                    {% if elastic_connected %}
+                    <i class="bi bi-check-circle-fill"></i>
+                    <span>Connected</span>
+                    {% else %}
+                    <i class="bi bi-x-circle-fill"></i>
+                    <span>Not Connected</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="dashboard-grid">
+                <div class="card full-width">
+                    <div class="card-header">
+                        <h3 class="card-title">Top Destination Geo [Filebeat Zeek]</h3>
+                        <button class="btn btn-sm"><i class="bi bi-three-dots"></i></button>
+                    </div>
+                    <div class="card-body">
+                        <div id="map"></div>
+                    </div>
+                </div>
+
+                <div class="card full-width">
+                    <div class="card-header">
+                        <h3 class="card-title">Zeek Doughnut Breakdown</h3>
+                        <button class="btn btn-sm"><i class="bi bi-three-dots"></i></button>
+                    </div>
+                    <div class="card-body">
+                        <div class="breakdown-grid">
+                            <div>
+                                <div class="card-header mb-3">
+                                    <h3 class="card-title">Top Network Transport [Filebeat Zeek]</h3>
+                                </div>
+                                <div class="chart-container">
+                                    <canvas id="transportChart"></canvas>
+                                </div>
+                                <div class="legend" id="transportLegend"></div>
+                            </div>
+
+                            <div>
+                                <div class="card-header mb-3">
+                                    <h3 class="card-title">Top Network Application [Filebeat Zeek]</h3>
+                                </div>
+                                <div class="chart-container">
+                                    <canvas id="applicationChart"></canvas>
+                                </div>
+                                <div class="legend" id="applicationLegend"></div>
+                            </div>
+
+                            <div>
+                                <div class="card-header mb-3">
+                                    <h3 class="card-title">Network Direction [Filebeat Zeek]</h3>
+                                </div>
+                                <div class="chart-container">
+                                    <canvas id="directionChart"></canvas>
+                                </div>
+                                <div class="legend" id="directionLegend"></div>
+                            </div>
+
+                            <div>
+                                <div class="card-header mb-3">
+                                    <h3 class="card-title">Top DNS Domains [Filebeat Zeek]</h3>
+                                </div>
+                                <div class="chart-container">
+                                    <canvas id="dnsChart"></canvas>
+                                </div>
+                                <div class="legend" id="dnsLegend"></div>
+                            </div>
+
+                            <div>
+                                <div class="card-header mb-3">
+                                    <h3 class="card-title">Top URL Domains [Filebeat Zeek]</h3>
+                                </div>
+                                <div class="chart-container">
+                                    <canvas id="urlChart"></canvas>
+                                </div>
+                                <div class="legend" id="urlLegend"></div>
+                            </div>
+
+                            <div>
+                                <div class="card-header mb-3">
+                                    <h3 class="card-title">Top SSL Servers [Filebeat Zeek]</h3>
+                                </div>
+                                <div class="chart-container">
+                                    <canvas id="sslChart"></canvas>
+                                </div>
+                                <div class="legend" id="sslLegend"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="metrics-grid full-width">
+                    <div class="card">
+                        <div class="card-body stat-card">
+                            <div class="stat-value" id="totalConnections">-</div>
+                            <div class="stat-label">Total Connections</div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-body stat-card">
+                            <div class="stat-value" id="totalDNS">-</div>
+                            <div class="stat-label">DNS Queries</div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-body stat-card">
+                            <div class="stat-value" id="totalHTTP">-</div>
+                            <div class="stat-label">HTTP Requests</div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-body stat-card">
+                            <div class="stat-value" id="uniqueSources">-</div>
+                            <div class="stat-label">Unique Sources</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card full-width">
+                    <div class="card-header">
+                        <h3 class="card-title">Number of Sessions Overtime [Filebeat Zeek]</h3>
+                        <button class="btn btn-sm"><i class="bi bi-three-dots"></i></button>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container-large">
+                            <canvas id="timeSeriesChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card full-width">
+                    <div class="card-header">
+                        <h3 class="card-title">Recent Network Connections</h3>
+                        <button class="btn btn-sm" id="recentMenuBtn" type="button" title="Show full list with pagination">
+                            <i class="bi bi-three-dots"></i>
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div style="overflow-x: auto;">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Timestamp</th>
+                                        <th>Source IP</th>
+                                        <th>Dest IP</th>
+                                        <th>Protocol</th>
+                                        <th>Service</th>
+                                        <th>Duration</th>
+                                        <th>Bytes</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="recentConnections">
+                                    <tr>
+                                        <td colspan="8" class="text-center text-muted">
+                                            <div class="loading">
+                                                <div class="spinner-border text-primary" role="status"></div>
+                                                <p class="mt-3">Loading data...</p>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="recent-pagination d-none" id="recentPagination">
+                            <button class="btn btn-sm btn-outline-secondary" id="recentPrevBtn" type="button">Previous 100</button>
+                            <div class="page-info" id="recentPageInfo">Page 1 of 1</div>
+                            <button class="btn btn-sm btn-outline-secondary" id="recentNextBtn" type="button">Next 100</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const map = L.map('map').setView([20, 0], 2);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors, Elastic Maps Service',
+            maxZoom: 19
+        }).addTo(map);
+
+        const markers = [
+            { lat: 40.7128, lng: -74.0060, count: 267, city: 'New York' },
+            { lat: 51.5074, lng: -0.1278, count: 201, city: 'London' },
+            { lat: 35.6762, lng: 139.6503, count: 135, city: 'Tokyo' }
+        ];
+
+        markers.forEach(m => {
+            const circle = L.circle([m.lat, m.lng], {
+                color: m.count > 250 ? '#dc3545' : m.count > 150 ? '#fd7e14' : '#ffc107',
+                fillColor: m.count > 250 ? '#dc3545' : m.count > 150 ? '#fd7e14' : '#ffc107',
+                fillOpacity: 0.5,
+                radius: m.count * 1000
+            }).addTo(map);
+
+            circle.bindPopup(`<b>${m.city}</b><br>Count: ${m.count}`);
+        });
+
+        const colors = {
+            udp: '#73bf69',
+            tcp: '#57c1e8',
+            icmp: '#6f87d8',
+            dns: '#cc80e1',
+            ssl: '#d36086',
+            ssh: '#e5a84b',
+            http: '#f66',
+            internal: '#5b8ad5',
+            outbound: '#ed7d31',
+            google: '#70ad47',
+            cloudflare: '#4472c4'
+        };
+
+        const fullscreenBtn = document.getElementById('fullscreenBtn');
+        const refreshBtn = document.getElementById('refreshBtn');
+        const recentMenuBtn = document.getElementById('recentMenuBtn');
+        const recentPagination = document.getElementById('recentPagination');
+        const recentPrevBtn = document.getElementById('recentPrevBtn');
+        const recentNextBtn = document.getElementById('recentNextBtn');
+        const recentPageInfo = document.getElementById('recentPageInfo');
+
+        let recentFullMode = false;
+        let recentCurrentPage = 1;
+        let recentTotalPages = 1;
+        const recentPerPage = 100;
+        
+        const transportCtx = document.getElementById('transportChart').getContext('2d');
+        const transportChart = new Chart(transportCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['UDP', 'TCP', 'ICMP'],
+                datasets: [{ data: [45, 35, 20], backgroundColor: [colors.udp, colors.tcp, colors.icmp], borderWidth: 0 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, cutout: '70%' }
+        });
+        
+        const applicationCtx = document.getElementById('applicationChart').getContext('2d');
+        const applicationChart = new Chart(applicationCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['DNS', 'SSL', 'SSH', 'HTTP'],
+                datasets: [{ data: [40, 30, 20, 10], backgroundColor: [colors.dns, colors.ssl, colors.ssh, colors.http], borderWidth: 0 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, cutout: '70%' }
+        });
+        
+        const directionCtx = document.getElementById('directionChart').getContext('2d');
+        const directionChart = new Chart(directionCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Internal', 'Outbound'],
+                datasets: [{ data: [55, 45], backgroundColor: [colors.internal, colors.outbound], borderWidth: 0 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, cutout: '70%' }
+        });
+        
+        const dnsCtx = document.getElementById('dnsChart').getContext('2d');
+        const dnsChart = new Chart(dnsCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['No data'],
+                datasets: [{ data: [1], backgroundColor: ['#e9ecef'], borderWidth: 0 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, cutout: '70%' }
+        });
+
+        const urlCtx = document.getElementById('urlChart').getContext('2d');
+        const urlChart = new Chart(urlCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['No data'],
+                datasets: [{ data: [1], backgroundColor: ['#e9ecef'], borderWidth: 0 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, cutout: '70%' }
+        });
+
+        const sslCtx = document.getElementById('sslChart').getContext('2d');
+        const sslChart = new Chart(sslCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['No data'],
+                datasets: [{ data: [1], backgroundColor: ['#e9ecef'], borderWidth: 0 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, cutout: '70%' }
+        });
+        
+        const timeSeriesCtx = document.getElementById('timeSeriesChart').getContext('2d');
+        const timeSeriesChart = new Chart(timeSeriesCtx, {
+            type: 'line',
+            data: {
+                labels: Array.from({length: 24}, (_, i) => `${i}:00`),
+                datasets: [{
+                    label: 'Count',
+                    data: [50, 45, 60, 180, 520, 190, 80, 70, 95, 110, 120, 100, 90, 85, 75, 60, 50, 45, 40, 35, 30, 25, 20, 19],
+                    borderColor: '#70ad47',
+                    backgroundColor: 'rgba(112, 173, 71, 0.1)',
+                    fill: true,
+                    tension: 0.4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, grid: { color: '#e3e6ea' } }, x: { grid: { display: false } } }
+            }
+        });
+        
+        function createLegend(chart, containerId) {
+            const container = document.getElementById(containerId);
+            const labels = chart.data.labels;
+            const colors = chart.data.datasets[0].backgroundColor;
+            container.innerHTML = labels.map((label, i) => `
+                <div class="legend-item">
+                    <div class="legend-color" style="background: ${colors[i]}"></div>
+                    <span>${label}</span>
+                </div>
+            `).join('');
+        }
+        
+        createLegend(transportChart, 'transportLegend');
+        createLegend(applicationChart, 'applicationLegend');
+        createLegend(directionChart, 'directionLegend');
+        createLegend(dnsChart, 'dnsLegend');
+        createLegend(urlChart, 'urlLegend');
+        createLegend(sslChart, 'sslLegend');
+        
+        async function loadDashboardData() {
+            try {
+                refreshBtn.disabled = true;
+                const response = await fetch('/api/stats');
+                if (!response.ok) throw new Error('Unable to load dashboard data');
+                const data = await response.json();
+                
+                document.getElementById('totalConnections').textContent = Number(data.total_connections || 0).toLocaleString();
+                document.getElementById('totalDNS').textContent = Number(data.total_dns_queries || 0).toLocaleString();
+                document.getElementById('totalHTTP').textContent = Number(data.total_http_requests || 0).toLocaleString();
+                document.getElementById('uniqueSources').textContent = Number(data.unique_sources || 0).toLocaleString();
+
+                updateDoughnutChart(transportChart, data.transport_breakdown, 'transportLegend', [colors.udp, colors.tcp, colors.icmp, '#f0ad4e', '#6f87d8']);
+                updateDoughnutChart(applicationChart, data.application_breakdown, 'applicationLegend', [colors.dns, colors.ssl, colors.ssh, colors.http, '#999']);
+                updateDoughnutChart(directionChart, data.direction_breakdown, 'directionLegend', [colors.internal, colors.outbound, '#999', '#70ad47']);
+                updateDoughnutChart(dnsChart, data.top_dns_domains || data.dns_breakdown, 'dnsLegend', [colors.google, colors.cloudflare, '#999', '#d36086']);
+                updateDoughnutChart(urlChart, data.top_url_domains, 'urlLegend', [colors.http, colors.google, colors.cloudflare, '#999', '#d36086']);
+                updateDoughnutChart(sslChart, data.top_ssl_servers, 'sslLegend', [colors.ssl, colors.tcp, colors.udp, '#999', '#d36086']);
+                updateLineChart(timeSeriesChart, data.time_series);
+
+                if (recentFullMode) {
+                    await loadRecentConnectionsPage(recentCurrentPage);
+                } else {
+                    renderRecentConnections(data.recent_connections, 10);
+                }
+            } catch (error) {
+                console.error('Error loading dashboard data:', error);
+                renderRecentConnections([], recentFullMode ? recentPerPage : 10);
+            } finally {
+                refreshBtn.disabled = false;
+            }
+        }
+
+        async function loadRecentConnectionsPage(page) {
+            const targetPage = Math.max(1, page || 1);
+
+            try {
+                const response = await fetch(`/api/recent-logs/conn?page=${targetPage}&per_page=${recentPerPage}`);
+                if (!response.ok) {
+                    throw new Error('Unable to load recent connection page');
+                }
+
+                const payload = await response.json();
+                const logs = Array.isArray(payload.logs) ? payload.logs : [];
+
+                recentCurrentPage = Number(payload.page || 1);
+                recentTotalPages = Number(payload.total_pages || 1);
+
+                renderRecentConnections(logs, recentPerPage);
+                updateRecentPagination(Number(payload.total || 0));
+            } catch (error) {
+                console.error('Error loading paged recent connections:', error);
+                renderRecentConnections([], recentPerPage);
+                recentCurrentPage = 1;
+                recentTotalPages = 1;
+                updateRecentPagination(0);
+            }
+        }
+
+        function updateRecentPagination(totalRecords) {
+            recentPageInfo.textContent = `Page ${recentCurrentPage} of ${recentTotalPages} (${totalRecords.toLocaleString()} records)`;
+            recentPrevBtn.disabled = recentCurrentPage <= 1;
+            recentNextBtn.disabled = recentCurrentPage >= recentTotalPages;
+        }
+
+        function toggleRecentFullMode() {
+            recentFullMode = !recentFullMode;
+
+            if (recentFullMode) {
+                recentPagination.classList.remove('d-none');
+                recentMenuBtn.title = 'Back to recent preview';
+                recentCurrentPage = 1;
+                loadRecentConnectionsPage(1);
+                return;
+            }
+
+            recentPagination.classList.add('d-none');
+            recentMenuBtn.title = 'Show full list with pagination';
+            loadDashboardData();
+        }
+
+        async function handleRefreshClick() {
+            const icon = refreshBtn.querySelector('i');
+            icon.classList.add('bi-arrow-repeat');
+            icon.classList.remove('bi-arrow-clockwise');
+            await loadDashboardData();
+            icon.classList.remove('bi-arrow-repeat');
+            icon.classList.add('bi-arrow-clockwise');
+        }
+
+        async function toggleFullscreen() {
+            try {
+                if (!document.fullscreenElement) {
+                    await document.documentElement.requestFullscreen();
+                } else {
+                    await document.exitFullscreen();
+                }
+            } catch (error) {
+                console.error('Fullscreen toggle failed:', error);
+            }
+        }
+
+        function updateFullscreenButton() {
+            const icon = fullscreenBtn.querySelector('i');
+            if (document.fullscreenElement) {
+                icon.classList.remove('bi-arrows-fullscreen');
+                icon.classList.add('bi-fullscreen-exit');
+                fullscreenBtn.lastChild.textContent = ' Exit full screen';
+                return;
+            }
+
+            icon.classList.remove('bi-fullscreen-exit');
+            icon.classList.add('bi-arrows-fullscreen');
+            fullscreenBtn.lastChild.textContent = ' Full screen';
+        }
+
+        function buildDistinctDoughnutColors(count, palette) {
+            const basePalette = Array.from(
+                new Set(
+                    (Array.isArray(palette) ? palette : [])
+                        .filter(Boolean)
+                        .map(color => String(color).trim())
+                )
+            );
+
+            const selected = basePalette.slice(0, count);
+            const used = new Set(selected.map(color => color.toLowerCase()));
+            let seed = 0;
+
+            while (selected.length < count) {
+                const hue = Math.round((seed * 137.508) % 360);
+                const saturation = 65 + (seed % 3) * 8;
+                const lightness = 48 + (seed % 2) * 10;
+                const generated = `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+
+                if (!used.has(generated.toLowerCase())) {
+                    selected.push(generated);
+                    used.add(generated.toLowerCase());
+                }
+
+                seed += 1;
+            }
+
+            return selected;
+        }
+
+        function updateDoughnutChart(chart, items, containerId, palette) {
+            const normalizedItems = Array.isArray(items) ? items : [];
+            const container = document.getElementById(containerId);
+
+            if (normalizedItems.length === 0) {
+                chart.data.labels = ['No data'];
+                chart.data.datasets[0].data = [1];
+                chart.data.datasets[0].backgroundColor = ['#e9ecef'];
+                chart.update();
+                container.innerHTML = '<div class="text-muted">No data available</div>';
+                return;
+            }
+
+            chart.data.labels = normalizedItems.map(item => item.label);
+            chart.data.datasets[0].data = normalizedItems.map(item => item.value);
+            chart.data.datasets[0].backgroundColor = buildDistinctDoughnutColors(normalizedItems.length, palette);
+            chart.update();
+            createLegend(chart, containerId);
+        }
+
+        function updateLineChart(chart, items) {
+            const normalizedItems = Array.isArray(items) ? items : [];
+            chart.data.labels = normalizedItems.map(item => item.label);
+            chart.data.datasets[0].data = normalizedItems.map(item => item.value);
+            chart.update();
+        }
+
+        function renderRecentConnections(logs, limit) {
+            const tbody = document.getElementById('recentConnections');
+            const recentLogs = Array.isArray(logs) ? logs : [];
+
+            if (recentLogs.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">No data available. Upload a PCAP file to see results.</td></tr>';
+                return;
+            }
+
+            const rows = typeof limit === 'number' ? recentLogs.slice(0, limit) : recentLogs;
+
+            tbody.innerHTML = rows.map(log => `
+                <tr>
+                    <td>${log['@timestamp'] ? new Date(log['@timestamp']).toLocaleString() : (log.ts ? new Date(log.ts * 1000).toLocaleString() : '-')}</td>
+                    <td><code>${log['id.orig_h'] || '-'}</code></td>
+                    <td><code>${log['id.resp_h'] || '-'}</code></td>
+                    <td><span class="badge bg-primary">${log.proto || '-'}</span></td>
+                    <td>${log.service || '-'}</td>
+                    <td>${typeof log.duration === 'number' ? log.duration.toFixed(2) + 's' : '-'}</td>
+                    <td>${typeof log.orig_bytes === 'number' ? (log.orig_bytes / 1024).toFixed(2) + ' KB' : '-'}</td>
+                    <td><span class="badge bg-success">${log.conn_state || '-'}</span></td>
+                </tr>
+            `).join('');
+        }
+        
+        fullscreenBtn.addEventListener('click', toggleFullscreen);
+        refreshBtn.addEventListener('click', handleRefreshClick);
+        recentMenuBtn.addEventListener('click', toggleRecentFullMode);
+        recentPrevBtn.addEventListener('click', () => loadRecentConnectionsPage(recentCurrentPage - 1));
+        recentNextBtn.addEventListener('click', () => loadRecentConnectionsPage(recentCurrentPage + 1));
+        document.addEventListener('fullscreenchange', updateFullscreenButton);
+
+        setInterval(loadDashboardData, 30000);
+        updateFullscreenButton();
+        loadDashboardData();
+    </script>
+</body>
+</html>
