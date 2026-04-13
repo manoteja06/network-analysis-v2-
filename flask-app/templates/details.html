@@ -136,6 +136,76 @@
     tbody tr:hover td { background: rgba(14, 122, 168, .03); }
 
     .table-wrap { overflow-x: auto; }
+    .table-pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .table-pagination .page-info {
+      color: var(--muted);
+      font-size: .84rem;
+    }
+    .table-pagination .controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .table-pagination .pager-btn {
+      border: 1px solid rgba(14, 122, 168, .25);
+      background: linear-gradient(135deg, rgba(14, 122, 168, .14), rgba(22, 122, 97, .12));
+      color: var(--accent);
+      border-radius: 12px;
+      padding: 8px 14px;
+      min-width: 84px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      transition: transform .18s ease, box-shadow .18s ease, background .18s ease, color .18s ease;
+    }
+    .table-pagination .pager-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 22px rgba(14, 122, 168, .16);
+      background: linear-gradient(135deg, rgba(14, 122, 168, .18), rgba(22, 122, 97, .15));
+      color: #0a5e80;
+    }
+    .table-pagination .pager-btn:focus-visible {
+      outline: 2px solid rgba(14, 122, 168, .45);
+      outline-offset: 2px;
+    }
+    .table-pagination .pager-btn:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+      background: rgba(136, 146, 165, .18);
+      border-color: rgba(136, 146, 165, .24);
+      color: #8a93a2;
+    }
+    .table-pagination select {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      font-weight: 600;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
+    .rows-fixed {
+      color: var(--muted);
+      font-size: .8rem;
+      font-family: 'IBM Plex Mono', monospace;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+    }
     .badge-soft {
       display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 4px 8px; border-radius: 999px;
       font-family: 'IBM Plex Mono', monospace; font-size: .65rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
@@ -249,49 +319,6 @@
         </div>
       </div>
 
-      <div class="section-label">DNS & Indicators</div>
-      <div class="two-col">
-        <div class="panel">
-          <div class="panel-head"><h2>DNS Queries</h2><span class="badge-soft" id="dnsN">0</span></div>
-          <div class="panel-body table-wrap">
-            <table>
-              <thead><tr><th>Domain</th><th>Record Type</th><th>Timestamp</th></tr></thead>
-              <tbody id="dnsB"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><h2>IOC - Malicious IPs</h2><span class="badge-soft badge-warn" id="iocIpN">0</span></div>
-          <div class="panel-body table-wrap">
-            <table>
-              <thead><tr><th>IP</th><th>Reason</th></tr></thead>
-              <tbody id="iocIpB"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div class="two-col">
-        <div class="panel">
-          <div class="panel-head"><h2>IOC - Malicious Domains</h2><span class="badge-soft badge-warn" id="iocDomN">0</span></div>
-          <div class="panel-body table-wrap">
-            <table>
-              <thead><tr><th>Domain</th><th>Reason</th></tr></thead>
-              <tbody id="iocDomB"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><h2>IOC - Malicious URLs</h2><span class="badge-soft badge-red" id="iocUrlN">0</span></div>
-          <div class="panel-body table-wrap">
-            <table>
-              <thead><tr><th>Severity</th><th>URL</th><th>Method</th><th>Purpose</th></tr></thead>
-              <tbody id="iocUrlB"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
       <div class="section-label">Protocols & Artifacts</div>
       <div class="two-col">
         <div class="panel">
@@ -314,6 +341,49 @@
         </div>
       </div>
 
+      <div class="section-label">DNS & Indicators</div>
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h2>DNS Queries</h2><span class="badge-soft" id="dnsN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Domain</th><th>Record Type</th><th>Timestamp</th></tr></thead>
+              <tbody id="dnsB"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>IOC - Malicious Domains</h2><span class="badge-soft badge-warn" id="iocDomN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Domain</th><th>Reason</th></tr></thead>
+              <tbody id="iocDomB"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h2>IOC - Malicious URLs</h2><span class="badge-soft badge-red" id="iocUrlN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Severity</th><th>URL</th><th>Method</th><th>Purpose</th></tr></thead>
+              <tbody id="iocUrlB"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Files / Payloads</h2><span class="badge-soft badge-red" id="fpN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>Filename</th><th>Type</th><th>Protocol</th></tr></thead>
+              <tbody id="fpB"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="two-col">
         <div class="panel">
           <div class="panel-head"><h2>User Agents</h2><span class="badge-soft" id="uaN">0</span></div>
@@ -325,21 +395,11 @@
           </div>
         </div>
         <div class="panel">
-          <div class="panel-head"><h2>Files / Payloads</h2><span class="badge-soft badge-red" id="fpN">0</span></div>
-          <div class="panel-body table-wrap">
-            <table>
-              <thead><tr><th>Filename</th><th>Type</th><th>Protocol</th><th>Destination IP</th></tr></thead>
-              <tbody id="fpB"></tbody>
-            </table>
+          <div class="panel-head"><h2>FTP Session</h2><span class="badge-soft badge-warn" id="ftpBadge">—</span></div>
+          <div class="panel-body">
+            <div id="ftpGrid" class="summary-grid"></div>
+            <div id="ftpEmpty" class="dim" style="display:none;">No FTP session recorded.</div>
           </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head"><h2>FTP Session</h2><span class="badge-soft badge-warn" id="ftpBadge">—</span></div>
-        <div class="panel-body">
-          <div id="ftpGrid" class="summary-grid"></div>
-          <div id="ftpEmpty" class="dim" style="display:none;">No FTP session recorded.</div>
         </div>
       </div>
     </div>
@@ -379,35 +439,147 @@
     function empty(cols) { return `<tr><td colspan="${cols}" class="dim">No data</td></tr>`; }
     async function api(url) { const r = await fetch(url); if (!r.ok) throw new Error(`Request failed: ${r.status}`); return r.json(); }
 
-    function renderGeoMap() {
+    function renderGeoMap(externalIps) {
       const map = L.map('map').setView([20, 0], 2);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© OpenStreetMap contributors, Elastic Maps Service',
         maxZoom: 19,
       }).addTo(map);
 
-      const markers = [
-        { lat: 40.7128, lng: -74.0060, count: 267, city: 'New York' },
-        { lat: 51.5074, lng: -0.1278, count: 201, city: 'London' },
-        { lat: 35.6762, lng: 139.6503, count: 135, city: 'Tokyo' },
-      ];
+      const markers = (externalIps || [])
+        .filter((item) => Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)))
+        .map((item) => ({
+          lat: Number(item.latitude),
+          lng: Number(item.longitude),
+          count: Number(item.packet_count || 1),
+          ip: item.ip || 'Unknown IP',
+          country: item.country || 'Unknown country',
+          isp: item.isp || 'Unknown ISP',
+          city: item.city || item.country || 'Unknown location',
+        }));
 
       $('geoN').textContent = markers.length;
+
+      if (markers.length === 0) {
+        return;
+      }
+
+      const bounds = [];
       markers.forEach((m) => {
         const circle = L.circle([m.lat, m.lng], {
           color: m.count > 250 ? '#dc3545' : m.count > 150 ? '#fd7e14' : '#ffc107',
           fillColor: m.count > 250 ? '#dc3545' : m.count > 150 ? '#fd7e14' : '#ffc107',
           fillOpacity: 0.5,
-          radius: m.count * 1000,
+          radius: Math.max(m.count * 900, 20000),
         }).addTo(map);
 
-        circle.bindPopup(`<b>${m.city}</b><br>Count: ${m.count}`);
+        circle.bindPopup(`<b>${m.city}</b><br>IP: ${m.ip}<br>Country: ${m.country}<br>ISP: ${m.isp}<br>Packets: ${m.count}`);
+        bounds.push([m.lat, m.lng]);
       });
+
+      if (bounds.length > 0) {
+        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 5 });
+      }
+    }
+
+    const paginationState = {};
+
+    function ensurePaginationControls(targetId) {
+      const tbody = $(targetId);
+      if (!tbody) return null;
+
+      const panelBody = tbody.closest('.panel-body');
+      if (!panelBody) return null;
+
+      let pager = panelBody.querySelector(`.table-pagination[data-target="${targetId}"]`);
+      if (pager) return pager;
+
+      pager = document.createElement('div');
+      pager.className = 'table-pagination';
+      pager.setAttribute('data-target', targetId);
+      pager.innerHTML = `
+        <div class="page-info">Page 1 of 1</div>
+        <div class="controls">
+          <span class="rows-fixed">20 rows</span>
+          <button class="btn-soft pager-btn prev" type="button">Prev</button>
+          <button class="btn-soft pager-btn next" type="button">Next</button>
+        </div>
+      `;
+
+      const prevBtn = pager.querySelector('.prev');
+      const nextBtn = pager.querySelector('.next');
+
+      prevBtn.addEventListener('click', () => {
+        const state = paginationState[targetId] || { page: 1, perPage: 20 };
+        state.page = Math.max((state.page || 1) - 1, 1);
+        paginationState[targetId] = state;
+        renderCurrentDetails();
+      });
+
+      nextBtn.addEventListener('click', () => {
+        const state = paginationState[targetId] || { page: 1, perPage: 20 };
+        state.page = (state.page || 1) + 1;
+        paginationState[targetId] = state;
+        renderCurrentDetails();
+      });
+
+      panelBody.appendChild(pager);
+      return pager;
     }
 
     function renderTableRows(targetId, items, builder, emptyCols) {
       const normalized = Array.isArray(items) ? items : [];
-      $(targetId).innerHTML = normalized.length ? normalized.map(builder).join('') : empty(emptyCols);
+      const state = paginationState[targetId] || { page: 1, perPage: 20 };
+      paginationState[targetId] = state;
+
+      const total = normalized.length;
+      const totalPages = Math.max(Math.ceil(total / state.perPage), 1);
+      state.page = Math.min(Math.max(state.page, 1), totalPages);
+
+      const start = (state.page - 1) * state.perPage;
+      const end = start + state.perPage;
+      const visible = normalized.slice(start, end);
+
+      $(targetId).innerHTML = visible.length ? visible.map(builder).join('') : empty(emptyCols);
+
+      const pager = ensurePaginationControls(targetId);
+      if (!pager) return;
+
+      const info = pager.querySelector('.page-info');
+      const prevBtn = pager.querySelector('.prev');
+      const nextBtn = pager.querySelector('.next');
+
+      info.textContent = `Page ${state.page} of ${totalPages} (${total.toLocaleString()} rows)`;
+      prevBtn.disabled = state.page <= 1;
+      nextBtn.disabled = state.page >= totalPages;
+
+      const showControls = total > 0;
+      pager.style.display = showControls ? 'flex' : 'none';
+    }
+
+    let currentDetailsData = null;
+
+    function renderCurrentDetails() {
+      const data = currentDetailsData || {};
+      renderTableRows('extB', data.external_ips || [], (item) => row([item.ip, 'ip'], [item.packet_count], [item.country || '—', 'dim'], [item.isp || '—', 'dim']), 4);
+      renderTableRows('intB', data.internal_ips || [], (item) => row([item.ip, 'ip'], [item.packet_count], [item.remarks || '—', 'dim']), 3);
+      renderTableRows('dnsB', data.dns_queries || [], (item) => row([item.domain, 'teal'], [item.record_type, 'dim'], [fmtTime(item.timestamp), 'dim']), 3);
+      renderTableRows('iocDomB', data.ioc_domains || [], (item) => row([item.domain, 'warn'], [item.reason, 'dim']), 2);
+      renderTableRows('iocUrlB', data.ioc_urls || [], (item) => {
+        const url = String(item.url || '');
+        const severity = /exfil|credential|password|payload|beacon|c2|upload/i.test(`${item.purpose || ''} ${url}`) ? 'HIGH' : (/fingerprint|recon|lookup|staging|notify/i.test(`${item.purpose || ''} ${url}`) ? 'MED' : 'LOW');
+        const severityClass = severity === 'HIGH' ? 'badge-red' : (severity === 'MED' ? 'badge-warn' : 'badge-soft');
+        return `<tr><td><span class="badge-soft ${severityClass}">${severity}</span></td><td class="red break">${fmt(url)}</td><td class="dim">${fmt(item.method)}</td><td>${fmt(item.purpose)}</td></tr>`;
+      }, 4);
+      renderTableRows('protoB', data.protocols || [], (item) => row([item.protocol, 'teal'], [item.packet_count]), 2);
+      renderTableRows('portB', data.ports || [], (item) => row([item.port, 'warn'], [item.protocol, 'dim'], [item.usage]), 3);
+      renderTableRows('uaB', data.user_agents || [], (item) => row([item.user_agent, 'dim break']), 1);
+      renderTableRows('fpB', data.file_payloads || [], (item) => {
+        const proto = String(item.protocol || '').trim();
+        const swapped = String(item.destination_ip || '').trim();
+        const protocolDisplay = (!proto || ['unknown', '-', 'n/a'].includes(proto.toLowerCase())) ? (swapped || '—') : proto;
+        return row([item.filename, 'red break'], [item.type, 'warn'], [protocolDisplay, 'dim']);
+      }, 3);
     }
 
     function renderFTP(ftp) {
@@ -444,11 +616,11 @@
 
     async function loadDetails() {
       const data = await api('/api/stats');
+      currentDetailsData = data;
 
       $('extN').textContent = (data.external_ips || []).length;
       $('intN').textContent = (data.internal_ips || []).length;
       $('dnsN').textContent = (data.dns_queries || []).length;
-      $('iocIpN').textContent = (data.ioc_ips || []).length;
       $('iocDomN').textContent = (data.ioc_domains || []).length;
       $('iocUrlN').textContent = (data.ioc_urls || []).length;
       $('protoN').textContent = (data.protocols || []).length;
@@ -456,27 +628,12 @@
       $('uaN').textContent = (data.user_agents || []).length;
       $('fpN').textContent = (data.file_payloads || []).length;
 
-      renderTableRows('extB', data.external_ips || [], (item) => row([item.ip, 'ip'], [item.packet_count], [item.country || '—', 'dim'], [item.isp || '—', 'dim']), 4);
-      renderTableRows('intB', data.internal_ips || [], (item) => row([item.ip, 'ip'], [item.packet_count], [item.remarks || '—', 'dim']), 3);
-      renderTableRows('dnsB', data.dns_queries || [], (item) => row([item.domain, 'teal'], [item.record_type, 'dim'], [fmtTime(item.timestamp), 'dim']), 3);
-      renderTableRows('iocIpB', data.ioc_ips || [], (item) => row([item.ip, 'warn'], [item.reason, 'dim']), 2);
-      renderTableRows('iocDomB', data.ioc_domains || [], (item) => row([item.domain, 'warn'], [item.reason, 'dim']), 2);
-      $('iocUrlB').innerHTML = (data.ioc_urls || []).length ? (data.ioc_urls || []).map((item) => {
-        const url = String(item.url || '');
-        const severity = /exfil|credential|password|payload|beacon|c2|upload/i.test(`${item.purpose || ''} ${url}`) ? 'HIGH' : (/fingerprint|recon|lookup|staging|notify/i.test(`${item.purpose || ''} ${url}`) ? 'MED' : 'LOW');
-        const severityClass = severity === 'HIGH' ? 'badge-red' : (severity === 'MED' ? 'badge-warn' : 'badge-soft');
-        return `<tr><td><span class="badge-soft ${severityClass}">${severity}</span></td><td class="red break">${fmt(url)}</td><td class="dim">${fmt(item.method)}</td><td>${fmt(item.purpose)}</td></tr>`;
-      }).join('') : empty(4);
-
-      $('protoB').innerHTML = (data.protocols || []).length ? (data.protocols || []).map((item) => row([item.protocol, 'teal'], [item.packet_count])).join('') : empty(2);
-      $('portB').innerHTML = (data.ports || []).length ? (data.ports || []).map((item) => row([item.port, 'warn'], [item.protocol, 'dim'], [item.usage])).join('') : empty(3);
-      $('uaB').innerHTML = (data.user_agents || []).length ? (data.user_agents || []).map((item) => row([item.user_agent, 'dim break'])).join('') : empty(1);
-      $('fpB').innerHTML = (data.file_payloads || []).length ? (data.file_payloads || []).map((item) => row([item.filename, 'red break'], [item.type, 'warn'], [item.protocol, 'dim'], [item.destination_ip || '—', 'ip'])).join('') : empty(4);
+      renderCurrentDetails();
+      renderGeoMap(data.external_ips || []);
 
       renderFTP(data.ftp_session || {});
     }
 
-    renderGeoMap();
     loadDetails().catch((error) => {
       console.error(error);
     });

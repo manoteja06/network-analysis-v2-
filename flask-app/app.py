@@ -16,10 +16,11 @@ from zeek_analysis import (
     process_pcap_with_zeek,
     parse_zeek_log,
 )
+import elastic
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-app = Flask(__name__, template_folder='.')
+app = Flask(__name__, template_folder='templates')
 app.config['UPLOAD_FOLDER'] = 'zeek_uploads'
 app.config['ZEEK_LOGS_FOLDER'] = 'zeek_logs'
 app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024
@@ -41,6 +42,12 @@ try:
     es = Elasticsearch(ES_HOST, **es_kwargs)
 except Exception as error:
     print(f'Elasticsearch connection error: {error}')
+
+try:
+    elastic.create_pcap_index()
+except Exception as e:
+    print(f'Warning: Could not create Elasticsearch index: {e}')
+
 
 
 @app.route('/')
@@ -137,7 +144,61 @@ def get_recent_logs(log_type):
         return jsonify([])
 
 
+
+@app.route('/api/pcap/<pcap_id>')
+def get_pcap_analysis(pcap_id):
+    """Get pcap analysis by pcap_id (folder name like 96a69c1a)"""
+    try:
+        data = elastic.get_pcap_analysis(pcap_id)
+        if data:
+            return jsonify({'success': True, 'data': data})
+        else:
+            return jsonify({'success': False, 'error': f'No analysis found for pcap_id: {pcap_id}'}), 404
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/pcap/all')
+def get_all_pcap_analyses():
+    """Get all indexed pcap analyses"""
+    try:
+        data = elastic.get_all_pcap_analyses()
+        return jsonify({'success': True, 'total': len(data), 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/pcap/search/ip/<ip_address>')
+def search_pcap_by_ip(ip_address):
+    """Search analyses containing a specific external IP"""
+    try:
+        data = elastic.search_pcap_by_external_ip(ip_address)
+        return jsonify({'success': True, 'total': len(data), 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/pcap/search/country/<country>')
+def search_pcap_by_country_api(country):
+    """Search analyses with external IPs from a specific country"""
+    try:
+        data = elastic.search_pcap_by_country(country)
+        return jsonify({'success': True, 'total': len(data), 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/pcap/search/isp/<isp>')
+def search_pcap_by_isp_api(isp):
+    """Search analyses with external IPs from a specific ISP"""
+    try:
+        data = elastic.search_pcap_by_isp(isp)
+        return jsonify({'success': True, 'total': len(data), 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 if __name__ == '__main__':
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
     os.makedirs(app.config['ZEEK_LOGS_FOLDER'], exist_ok=True)
-    app.run(debug=True, use_reloader=False, port=9000)
+    app.run(debug=True, use_reloader=False, port=8000)

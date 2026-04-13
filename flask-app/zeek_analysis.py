@@ -1,11 +1,15 @@
-from collections import Counter
+from collections import Counter, defaultdict
 import glob
+import heapq
 import ipaddress
 import json
 import os
 import subprocess
 from datetime import datetime, timezone
 from urllib.parse import urlparse
+
+from geo_ip import enrich_external_ips_with_geo
+import elastic
 
 try:
     import pyzeek
@@ -234,6 +238,14 @@ def _is_private_ip(value):
         return False
 
 
+def _is_multicast_or_broadcast_ip(value):
+    try:
+        ip_obj = ipaddress.ip_address(str(value))
+        return ip_obj.is_multicast or str(ip_obj).endswith('.255')
+    except Exception:
+        return False
+
+
 def _format_counter(counter, limit=6):
     if limit is None:
         items = counter.most_common()
@@ -273,10 +285,14 @@ def _build_time_series(logs):
                     parsed = datetime.fromisoformat(raw.replace('Z', '+00:00'))
                     epoch_seconds = parsed.timestamp()
 
+            packet_weight = int(log.get('orig_pkts') or 0) + int(log.get('resp_pkts') or 0)
+            if packet_weight <= 0:
+                packet_weight = 1
+
             bucket_start = epoch_seconds - (epoch_seconds % 30)
             parsed = datetime.fromtimestamp(bucket_start)
-            bucket = parsed.strftime('%d/%m/%Y %I:%M:%S %p').lower()
-            buckets[bucket] += 1
+            bucket = parsed.strftime('%d/%m %I:%M %p').lower()
+            buckets[bucket] += packet_weight
         except Exception:
             continue
 
@@ -319,6 +335,56 @@ def _get_uploaded_file_name(upload_folder, pcap_id):
     return pcap_id
 
 
+def _get_uploaded_file_path(upload_folder, pcap_id):
+    for path in glob.glob(os.path.join(upload_folder, '*')):
+        if not os.path.isfile(path):
+            continue
+
+        base = os.path.basename(path)
+        current_pcap_id, _, _ = base.partition('_')
+        if current_pcap_id == pcap_id:
+            return path
+
+    return None
+
+
+def _get_exact_pcap_packet_count(upload_folder, pcap_id):
+    pcap_path = _get_uploaded_file_path(upload_folder, pcap_id)
+    if not pcap_path:
+        return None
+
+    capinfos_bin = subprocess.run(['which', 'capinfos'], capture_output=True, text=True).stdout.strip()
+    if capinfos_bin:
+        try:
+            result = subprocess.run([capinfos_bin, '-M', '-c', pcap_path], capture_output=True, text=True, timeout=30)
+            if result.returncode == 0:
+                for line in result.stdout.splitlines():
+                    if 'Number of packets:' in line:
+                        value = line.split(':', 1)[1].strip().replace(',', '')
+                        try:
+                            return int(value)
+                        except ValueError:
+                            parts = value.split()
+                            if not parts:
+                                continue
+                            base = float(parts[0])
+                            if len(parts) == 1:
+                                return int(base)
+                            suffix = parts[1].lower()
+                            multipliers = {
+                                'k': 1_000,
+                                'm': 1_000_000,
+                                'g': 1_000_000_000,
+                                't': 1_000_000_000_000,
+                            }
+                            multiplier = multipliers.get(suffix, 1)
+                            return int(base * multiplier)
+        except Exception:
+            pass
+
+    return None
+
+
 def _capture_logs_for(zeek_logs_folder, pcap_id):
     log_dir = os.path.join(zeek_logs_folder, pcap_id)
     logs = {
@@ -346,6 +412,65 @@ def _pick_value(data, *keys):
     return None
 
 
+def _build_external_ip_connections(conn_logs):
+    external_to_internal = defaultdict(lambda: defaultdict(int))
+    
+    for log in conn_logs:
+        origin = _pick_value(log, 'id.orig_h', 'orig_h', 'source')
+        destination = _pick_value(log, 'id.resp_h', 'resp_h', 'destination')
+        conn_packets = int(log.get('orig_pkts') or 0) + int(log.get('resp_pkts') or 0)
+        if conn_packets <= 0:
+            conn_packets = 1
+        
+        
+        if origin and destination:
+            if _is_private_ip(origin) and not _is_private_ip(destination):
+                
+                external_to_internal[str(destination)][str(origin)] += conn_packets
+            elif not _is_private_ip(origin) and _is_private_ip(destination):
+                
+                external_to_internal[str(origin)][str(destination)] += conn_packets
+    
+    
+    result = {}
+    for external_ip, internal_dict in external_to_internal.items():
+        result[external_ip] = {
+            'internal_ips': [
+                {'ip': internal_ip, 'packet_count': count}
+                for internal_ip, count in sorted(internal_dict.items(), key=lambda x: x[1], reverse=True)
+            ]
+        }
+    
+    return result
+
+
+def _prepare_elastic_data(pcap_id, file_name, external_ips, external_ip_connections):
+    enriched_external_ips = []
+    
+    for ext_ip_obj in external_ips:
+        ip = ext_ip_obj.get('ip')
+        connections = external_ip_connections.get(ip, {})
+        
+        enriched_ip = {
+            'ip': ext_ip_obj.get('ip'),
+            'packet_count': ext_ip_obj.get('packet_count'),
+            'country': ext_ip_obj.get('country'),
+            'city': ext_ip_obj.get('city'),
+            'latitude': ext_ip_obj.get('latitude'),
+            'longitude': ext_ip_obj.get('longitude'),
+            'isp': ext_ip_obj.get('isp'),
+            'internal_ips': connections.get('internal_ips', [])
+        }
+        enriched_external_ips.append(enriched_ip)
+    
+    return {
+        'pcap_id': pcap_id,
+        'pcap_filename': file_name,
+        'external_ips': enriched_external_ips
+    }
+
+
+
 def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
     if pcap_id is None:
         pcap_id, file_name = _latest_capture_id(upload_folder)
@@ -357,6 +482,8 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
             'file_id': None,
             'file_name': None,
             'total_packets': 0,
+            'total_connections': 0,
+            'exact_pcap_packets': None,
             'total_bytes': 0,
             'duration_seconds': None,
             'start_time_utc': None,
@@ -410,8 +537,9 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
     port_counts = Counter()
     user_agents = []
     seen_user_agents = set()
-    total_bytes = 0
+    total_ip_bytes = 0
     source_ips = set()
+    observed_hosts = set()
     timestamps = []
 
     for log in conn_logs:
@@ -420,25 +548,30 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         origin = _pick_value(log, 'id.orig_h', 'orig_h', 'source')
         destination = _pick_value(log, 'id.resp_h', 'resp_h', 'destination')
         port = _pick_value(log, 'id.resp_p', 'resp_p', 'port')
+        conn_packets = int(log.get('orig_pkts') or 0) + int(log.get('resp_pkts') or 0)
+        if conn_packets <= 0:
+            conn_packets = 1
 
         if origin:
             source_ips.add(origin)
+            observed_hosts.add(str(origin))
         if destination:
-            destination_counts[str(destination)] += 1
+            observed_hosts.add(str(destination))
+            destination_counts[str(destination)] += conn_packets
             if _is_private_ip(destination):
-                internal_ip_counts[str(destination)] += 1
+                internal_ip_counts[str(destination)] += conn_packets
             else:
-                external_ip_counts[str(destination)] += 1
+                external_ip_counts[str(destination)] += conn_packets
 
         if origin and _is_private_ip(origin):
-            internal_ip_counts[str(origin)] += 1
+            internal_ip_counts[str(origin)] += conn_packets
 
         if port is not None:
-            port_counts[(str(port), proto)] += 1
+            port_counts[(str(port), proto)] += conn_packets
 
-        transport_counts[proto] += 1
-        application_counts[service] += 1
-        total_bytes += int(log.get('orig_bytes') or 0) + int(log.get('resp_bytes') or 0)
+        transport_counts[proto] += conn_packets
+        application_counts[service] += conn_packets
+        total_ip_bytes += int(log.get('orig_ip_bytes') or 0) + int(log.get('resp_ip_bytes') or 0)
 
         ts = log.get('ts')
         if ts is not None:
@@ -448,13 +581,13 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
                 pass
 
         if _is_private_ip(origin) and not _is_private_ip(destination):
-            direction_counts['Outbound'] += 1
+            direction_counts['Outbound'] += conn_packets
         elif not _is_private_ip(origin) and _is_private_ip(destination):
-            direction_counts['Inbound'] += 1
+            direction_counts['Inbound'] += conn_packets
         elif _is_private_ip(origin) and _is_private_ip(destination):
-            direction_counts['Internal'] += 1
+            direction_counts['Internal'] += conn_packets
         else:
-            direction_counts['External'] += 1
+            direction_counts['External'] += conn_packets
 
     for log in dns_logs:
         query = _normalize_domain(log.get('query') or log.get('qname'))
@@ -477,7 +610,7 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
             ssl_server_counts[server_name] += 1
 
     dns_queries = []
-    for log in dns_logs[:100]:
+    for log in dns_logs:
         domain = _normalize_domain(_pick_value(log, 'query', 'qname'))
         if not domain:
             continue
@@ -495,23 +628,39 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
 
     external_ips = [
         {'ip': ip, 'packet_count': count, 'country': None, 'isp': None}
-        for ip, count in external_ip_counts.most_common(25)
+        for ip, count in external_ip_counts.most_common()
     ]
+    external_ips = enrich_external_ips_with_geo(external_ips)
+    
+    
+    external_ip_connections = _build_external_ip_connections(conn_logs)
+    elastic_data = _prepare_elastic_data(pcap_id, file_name, external_ips, external_ip_connections)
+    
+    
+    try:
+        elastic.index_pcap_analysis(
+            pcap_id=elastic_data['pcap_id'],
+            pcap_filename=elastic_data['pcap_filename'],
+            external_ips=elastic_data['external_ips']
+        )
+    except Exception as e:
+        print(f"Warning: Failed to index to Elasticsearch: {e}")
+    
     internal_ips = [
         {'ip': ip, 'packet_count': count, 'remarks': 'Internal host'}
-        for ip, count in internal_ip_counts.most_common(25)
+        for ip, count in internal_ip_counts.most_common()
     ]
     ioc_ips = [
         {'ip': ip, 'reason': 'Repeated external connections' if count >= 3 else 'Observed on outbound traffic'}
-        for ip, count in external_ip_counts.most_common(15)
+        for ip, count in external_ip_counts.most_common()
     ]
     ioc_domains = []
-    for domain, count in (dns_domain_counts + url_domain_counts).most_common(15):
+    for domain, count in (dns_domain_counts + url_domain_counts).most_common():
         reason = 'Repeated DNS or HTTP usage' if count >= 2 else 'Observed in application traffic'
         ioc_domains.append({'domain': domain, 'reason': reason})
 
     ioc_urls = []
-    for log in http_logs[:100]:
+    for log in http_logs:
         host = _normalize_domain(_pick_value(log, 'host', 'referrer'))
         uri = _pick_value(log, 'uri', 'path') or '/'
         method = _pick_value(log, 'method', 'verb') or 'GET'
@@ -520,14 +669,24 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         if url:
             ioc_urls.append({'url': url, 'method': method, 'purpose': purpose})
 
-    protocol_rows = [{'protocol': protocol, 'packet_count': count} for protocol, count in transport_counts.most_common(15)]
-    port_rows = [{'port': port, 'protocol': protocol, 'usage': count} for (port, protocol), count in port_counts.most_common(25)]
+    protocol_rows = [{'protocol': protocol, 'packet_count': count} for protocol, count in transport_counts.most_common()]
+    port_rows = [{'port': port, 'protocol': protocol, 'usage': count} for (port, protocol), count in port_counts.most_common()]
     file_payloads = []
-    for log in files_logs[:100]:
+    for log in files_logs:
+        protocol_value = _pick_value(log, 'analyzer', 'proto', 'service')
+        source_value = _pick_value(log, 'source')
+        protocol_text = str(protocol_value).strip() if protocol_value is not None else ''
+        source_text = str(source_value).strip() if source_value is not None else ''
+
+        
+        if not protocol_text or protocol_text.lower() in {'unknown', '-', 'n/a'}:
+            if source_text and source_text.lower() not in {'unknown', '-', 'n/a'}:
+                protocol_text = source_text
+
         file_payloads.append({
             'filename': _pick_value(log, 'filename', 'fuid', 'name') or 'unknown',
-            'type': _pick_value(log, 'mime_type', 'mimetype', 'source') or 'unknown',
-            'protocol': _pick_value(log, 'analyzer', 'proto', 'service') or 'unknown',
+            'type': _pick_value(log, 'mime_type', 'mimetype') or 'unknown',
+            'protocol': protocol_text.upper() if protocol_text else 'unknown',
             'destination_ip': _pick_value(log, 'tx_hosts', 'rx_hosts', 'source'),
         })
 
@@ -564,15 +723,23 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         attack_flow.append(f'{origin} -> {destination} ({service})')
 
     file_name = file_name or _get_uploaded_file_name(upload_folder, pcap_id)
+    exact_pcap_packets = _get_exact_pcap_packet_count(upload_folder, pcap_id)
+
+    
+    aligned_dns_queries = sum(1 for log in dns_logs if str(log.get('opcode_name') or '').lower() != 'netbios-query')
+    aligned_http_requests = len(http_logs)
+    aligned_total_bytes = total_ip_bytes
+    aligned_unique_sources = len({host for host in observed_hosts if not _is_multicast_or_broadcast_ip(host)})
 
     return {
         'file_id': pcap_id,
         'file_name': file_name,
-        'total_packets': len(conn_logs),
+        'total_packets': exact_pcap_packets if exact_pcap_packets is not None else 0,
         'total_connections': len(conn_logs),
-        'total_dns_queries': len(dns_logs),
-        'total_http_requests': len(http_logs),
-        'total_bytes': total_bytes,
+        'exact_pcap_packets': exact_pcap_packets,
+        'total_dns_queries': aligned_dns_queries,
+        'total_http_requests': aligned_http_requests,
+        'total_bytes': aligned_total_bytes,
         'duration_seconds': duration_seconds,
         'attack_duration_seconds': duration_seconds,
         'start_time_utc': start_time,
@@ -581,7 +748,7 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         'infected_host': next(iter(source_ips), None),
         'hostname': next(iter(destination_counts), None),
         'attack_flow': attack_flow,
-        'unique_sources': len(source_ips),
+        'unique_sources': aligned_unique_sources,
         'transport_breakdown': _format_counter(transport_counts, limit=5),
         'application_breakdown': _format_counter(application_counts, limit=5),
         'direction_breakdown': _format_counter(direction_counts, limit=5),
@@ -610,8 +777,10 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         'summary': {
             'file_id': pcap_id,
             'file_name': file_name,
-            'total_packets': len(conn_logs),
-            'total_bytes': total_bytes,
+            'total_packets': exact_pcap_packets if exact_pcap_packets is not None else 0,
+            'total_connections': len(conn_logs),
+            'exact_pcap_packets': exact_pcap_packets,
+            'total_bytes': aligned_total_bytes,
             'duration_seconds': duration_seconds,
             'start_time_utc': start_time,
             'end_time_utc': end_time,
@@ -623,19 +792,25 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
     }
 
 
+RECENT_CONN_LIMIT = 150
+RECENT_CONN_PER_PAGE_MAX = 20
+
 def build_recent_logs(zeek_logs_folder, log_type, page=None, per_page=None):
     logs = []
     for log_path in glob.glob(os.path.join(zeek_logs_folder, '*', f'{log_type}.log')):
         logs.extend(parse_zeek_log(log_path))
 
     if log_type == 'conn':
-        logs = sorted(logs, key=lambda item: float(item.get('ts') or 0), reverse=True)
+        logs = heapq.nlargest(RECENT_CONN_LIMIT, logs, key=lambda item: float(item.get('ts') or 0))
 
     if page is None and per_page is None:
+        if log_type == 'conn':
+            return logs
         return logs[:100]
 
     safe_page = max(page or 1, 1)
-    safe_per_page = min(max(per_page or 100, 1), 500)
+    max_per_page = RECENT_CONN_PER_PAGE_MAX if log_type == 'conn' else 500
+    safe_per_page = min(max(per_page or 100, 1), max_per_page)
     total = len(logs)
     total_pages = max((total + safe_per_page - 1) // safe_per_page, 1)
 

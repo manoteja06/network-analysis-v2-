@@ -144,6 +144,39 @@
     .section-label::after { content: ''; height: 1px; flex: 1; background: var(--border); }
     .recent-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
     .recent-pagination .page-info { color: var(--muted); font-size: .84rem; }
+    .pager-btn {
+      border: 1px solid rgba(14, 122, 168, .25);
+      background: linear-gradient(135deg, rgba(14, 122, 168, .14), rgba(22, 122, 97, .12));
+      color: var(--accent);
+      border-radius: 12px;
+      padding: 8px 14px;
+      min-width: 84px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      transition: transform .18s ease, box-shadow .18s ease, background .18s ease, color .18s ease;
+    }
+    .pager-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 22px rgba(14, 122, 168, .16);
+      background: linear-gradient(135deg, rgba(14, 122, 168, .18), rgba(22, 122, 97, .15));
+      color: #0a5e80;
+    }
+    .pager-btn:focus-visible {
+      outline: 2px solid rgba(14, 122, 168, .45);
+      outline-offset: 2px;
+    }
+    .pager-btn:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+      background: rgba(136, 146, 165, .18);
+      border-color: rgba(136, 146, 165, .24);
+      color: #8a93a2;
+    }
 
     @media (max-width: 1180px) {
       .summary-grid, .two-col { grid-template-columns: 1fr 1fr; }
@@ -195,10 +228,6 @@
       <div class="panel">
         <div class="panel-head">
           <h2>Capture Summary</h2>
-          <div class="badges">
-            <span class="badge-soft" id="summaryBadge">LIVE</span>
-            <a class="btn-soft" href="/details"><i class="bi bi-table"></i> Open Details</a>
-          </div>
         </div>
         <div class="panel-body">
           <div id="summaryCards" class="summary-grid"></div>
@@ -214,7 +243,7 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><h2>Network Traffic Doughnut Breakdown</h2><span class="badge-soft" id="protoN">0</span></div>
+        <div class="panel-head"><h2>Network Traffic Doughnut Breakdown</h2></div>
         <div class="panel-body">
           <div class="doughnut-grid">
             <div class="chart-card">
@@ -252,7 +281,7 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><h2>Session Timeline (30s bins)</h2><span class="badge-soft" id="recentCount">0</span></div>
+        <div class="panel-head"><h2>Session Timeline</h2></div>
         <div class="panel-body">
           <div class="chart-card">
             <div class="chart-box large"><canvas id="timeSeriesChart"></canvas></div>
@@ -277,8 +306,8 @@
           <div class="recent-pagination d-none" id="recentPagination">
             <div class="page-info" id="recentPageInfo">Page 1 of 1</div>
             <div class="badges">
-              <button class="btn-soft" id="recentPrevBtn" type="button">Prev</button>
-              <button class="btn-soft" id="recentNextBtn" type="button">Next</button>
+              <button class="btn-soft pager-btn" id="recentPrevBtn" type="button">Prev</button>
+              <button class="btn-soft pager-btn" id="recentNextBtn" type="button">Next</button>
             </div>
           </div>
         </div>
@@ -288,7 +317,14 @@
 
   <script>
     const $ = (id) => document.getElementById(id);
-    const PIE_COLORS = ['#0e7aa8', '#167a61', '#b66a22', '#c34d4d', '#7a5af8', '#2c7be5'];
+    const VIVID_PALETTES = {
+      transport: ['#42a5f5', '#ffb300', '#8e24aa', '#ef5350', '#26a69a', '#66bb6a'],
+      application: ['#c77dff', '#f06292', '#ffd54f', '#ff7043', '#42a5f5', '#66bb6a', '#8d6e63', '#26a69a'],
+      direction: ['#5b8def', '#ff8f2b', '#8e8e8e', '#26c6da'],
+      dns: ['#7cb342', '#42a5f5', '#ab47bc', '#ef5350', '#ffa726', '#26c6da'],
+      url: ['#ff5e5b', '#ffb703', '#fb8500', '#8e44ad', '#2ec4b6', '#4361ee'],
+      ssl: ['#d65db1', '#4cc9f0', '#80c56c', '#9e9e9e', '#e53935', '#1dd1a1'],
+    };
 
     function fmt(v) { return (v === null || v === undefined || v === '') ? '—' : (typeof v === 'number' ? v.toLocaleString() : String(v)); }
     function fmtTime(v) {
@@ -332,13 +368,14 @@
     const dnsChart = new Chart($('dnsChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
     const urlChart = new Chart($('urlChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
     const sslChart = new Chart($('sslChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
-    const timeSeriesChart = new Chart($('timeSeriesChart'), { type: 'line', data: { labels: [], datasets: [{ label: 'Packets', data: [], borderColor: '#0e7aa8', backgroundColor: 'rgba(14, 122, 168, .12)', fill: true, tension: .35, pointRadius: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, grid: { color: 'rgba(31, 39, 51, .07)' } } } } });
+    const timeSeriesChart = new Chart($('timeSeriesChart'), { type: 'line', data: { labels: [], datasets: [{ label: 'Packets', data: [], borderColor: '#0e7aa8', backgroundColor: 'rgba(14, 122, 168, .12)', fill: true, tension: .35, pointRadius: 3, pointHoverRadius: 5, pointBorderWidth: 2, pointBackgroundColor: '#fffdf8', pointBorderColor: '#0e7aa8' }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 10, minRotation: 0, maxRotation: 0, maxAlignment: 'center' } }, y: { beginAtZero: true, grid: { color: 'rgba(31, 39, 51, .07)' } } } } });
 
     function renderSummary(summary, stats) {
       const cards = [
         { title: 'File Name', value: summary.file_name || stats.file_name || '—' },
         { title: 'File ID', value: summary.file_id || stats.file_id || '—' },
-        { title: 'Packets', value: fmt(summary.total_packets || stats.total_packets || 0) },
+        { title: 'PCAP Packets', value: fmt(summary.total_packets ?? stats.total_packets ?? 0) },
+        { title: 'Connections', value: fmt(summary.total_connections ?? stats.total_connections ?? 0) },
         { title: 'Bytes', value: `${(((Number(summary.total_bytes) || Number(stats.total_bytes) || 0) / 1024)).toFixed(2)} KB` },
         { title: 'Duration', value: summary.duration_seconds != null ? `${summary.duration_seconds}s` : '—' },
         { title: 'Start UTC', value: fmtTime(summary.start_time_utc || stats.start_time_utc) },
@@ -356,15 +393,21 @@
       $('flow').innerHTML = items.length ? items.map((step, index) => `${index > 0 ? '<span class="me-1">→</span>' : ''}<span class="badge-soft me-1">${fmt(step)}</span>`).join('') : '<span class="dim">No attack flow data</span>';
     }
 
-    function renderRecentConnections(logs, limit) {
-      const rows = Array.isArray(logs) ? logs : [];
-      $('recentCountLabel').textContent = `${rows.length.toLocaleString()} rows`;
+    function renderRecentConnectionsPage(payload) {
+      const rows = Array.isArray(payload?.logs) ? payload.logs : [];
+      const page = Number(payload?.page || 1);
+      const perPage = Number(payload?.per_page || 20);
+      const total = Number(payload?.total || rows.length);
+      const totalPages = Number(payload?.total_pages || 1);
+
+      $('recentCountLabel').textContent = `${total.toLocaleString()} rows`;
       if (rows.length === 0) {
         $('recentConnections').innerHTML = '<tr><td colspan="8" class="dim">No data available.</td></tr>';
+        $('recentPagination').classList.add('d-none');
         return;
       }
-      const visible = typeof limit === 'number' ? rows.slice(0, limit) : rows;
-      $('recentConnections').innerHTML = visible.map((log) => `
+
+      $('recentConnections').innerHTML = rows.map((log) => `
         <tr>
           <td>${fmtTime(log['@timestamp'] || (log.ts ? new Date(log.ts * 1000).toISOString() : null))}</td>
           <td class="ip">${fmt(log['id.orig_h'] || log.orig_h || '-')}</td>
@@ -376,6 +419,26 @@
           <td><span class="badge-soft">${fmt(log.conn_state || '-')}</span></td>
         </tr>
       `).join('');
+
+      const pager = $('recentPagination');
+      const pageInfo = $('recentPageInfo');
+      const prevBtn = $('recentPrevBtn');
+      const nextBtn = $('recentNextBtn');
+
+      pageInfo.textContent = `Page ${page} of ${totalPages} (${perPage} rows/page)`;
+      prevBtn.disabled = page <= 1;
+      nextBtn.disabled = page >= totalPages;
+      pager.classList.toggle('d-none', total <= perPage);
+    }
+
+    let recentConnectionsPage = 1;
+    const recentConnectionsPerPage = 20;
+
+    async function loadRecentConnections(page) {
+      const safePage = Math.max(Number(page) || 1, 1);
+      const payload = await api(`/api/recent-logs/conn?page=${safePage}&per_page=${recentConnectionsPerPage}`);
+      recentConnectionsPage = Number(payload?.page || safePage);
+      renderRecentConnectionsPage(payload);
     }
 
     async function loadDashboardData() {
@@ -384,9 +447,7 @@
       renderSummary(summary, data);
       renderFlow(summary.attack_flow || data.attack_flow || []);
 
-      $('protoN').textContent = (data.protocols || []).length;
-      $('recentCount').textContent = `${(data.recent_connections || []).length.toLocaleString()}`;
-      renderRecentConnections(data.recent_connections || [], 10);
+      await loadRecentConnections(1);
 
       const transport = data.transport_breakdown || [];
       const application = data.application_breakdown || [];
@@ -396,32 +457,32 @@
       const ssl = data.ssl_servers || [];
       transportChart.data.labels = transport.map((item) => item.label);
       transportChart.data.datasets[0].data = transport.map((item) => item.value);
-      transportChart.data.datasets[0].backgroundColor = buildColors(transport.length, PIE_COLORS);
+      transportChart.data.datasets[0].backgroundColor = buildColors(transport.length, VIVID_PALETTES.transport);
       transportChart.update();
 
       applicationChart.data.labels = application.map((item) => item.label);
       applicationChart.data.datasets[0].data = application.map((item) => item.value);
-      applicationChart.data.datasets[0].backgroundColor = buildColors(application.length, PIE_COLORS.slice().reverse());
+      applicationChart.data.datasets[0].backgroundColor = buildColors(application.length, VIVID_PALETTES.application);
       applicationChart.update();
 
       directionChart.data.labels = direction.map((item) => item.label);
       directionChart.data.datasets[0].data = direction.map((item) => item.value);
-      directionChart.data.datasets[0].backgroundColor = buildColors(direction.length, ['#167a61', '#0e7aa8', '#b66a22', '#c34d4d']);
+      directionChart.data.datasets[0].backgroundColor = buildColors(direction.length, VIVID_PALETTES.direction);
       directionChart.update();
 
       dnsChart.data.labels = dns.map((item) => item.label);
       dnsChart.data.datasets[0].data = dns.map((item) => item.value);
-      dnsChart.data.datasets[0].backgroundColor = buildColors(dns.length, ['#2c7be5', '#00a4d6', '#0e7aa8', '#1a56db']);
+      dnsChart.data.datasets[0].backgroundColor = buildColors(dns.length, VIVID_PALETTES.dns);
       dnsChart.update();
 
       urlChart.data.labels = url.map((item) => item.label);
       urlChart.data.datasets[0].data = url.map((item) => item.value);
-      urlChart.data.datasets[0].backgroundColor = buildColors(url.length, ['#c34d4d', '#b66a22', '#d9485f', '#ef4444']);
+      urlChart.data.datasets[0].backgroundColor = buildColors(url.length, VIVID_PALETTES.url);
       urlChart.update();
 
       sslChart.data.labels = ssl.map((item) => item.label);
       sslChart.data.datasets[0].data = ssl.map((item) => item.value);
-      sslChart.data.datasets[0].backgroundColor = buildColors(ssl.length, ['#7a5af8', '#5b21b6', '#6d28d9', '#8b5cf6']);
+      sslChart.data.datasets[0].backgroundColor = buildColors(ssl.length, VIVID_PALETTES.ssl);
       sslChart.update();
 
       timeSeriesChart.data.labels = (data.time_series || []).map((item) => item.label);
@@ -441,6 +502,14 @@
       $('summaryCards').innerHTML = '<div class="dim">Unable to load dashboard data.</div>';
       $('flow').innerHTML = '<span class="dim">Unable to load dashboard data.</span>';
       $('recentConnections').innerHTML = '<tr><td colspan="8" class="dim">No data available.</td></tr>';
+    });
+
+    $('recentPrevBtn').addEventListener('click', () => {
+      loadRecentConnections(recentConnectionsPage - 1).catch(console.error);
+    });
+
+    $('recentNextBtn').addEventListener('click', () => {
+      loadRecentConnections(recentConnectionsPage + 1).catch(console.error);
     });
   </script>
 </body>
