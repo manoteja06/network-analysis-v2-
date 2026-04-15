@@ -73,7 +73,12 @@ def _normalize_lat_lon(record):
 
 	try:
 		if latitude is not None and longitude is not None:
-			return float(latitude), float(longitude)
+			lat = float(latitude)
+			lon = float(longitude)
+			# Treat null-island placeholders as missing geolocation.
+			if lat == 0.0 and lon == 0.0:
+				return None, None
+			return lat, lon
 	except (TypeError, ValueError):
 		return None, None
 

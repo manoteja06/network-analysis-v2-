@@ -8,6 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+  <link rel="stylesheet" href="https://unpkg.com/vis-network@9.1.9/styles/vis-network.min.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
@@ -241,6 +242,95 @@
       font-size: .8rem;
     }
 
+    .ip-link {
+      color: var(--accent);
+      cursor: pointer;
+      text-decoration: underline;
+      text-decoration-style: dashed;
+      text-underline-offset: 3px;
+    }
+
+    .ip-link:hover {
+      color: #0a5e80;
+    }
+
+    .conn-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(9, 12, 18, .42);
+      backdrop-filter: blur(2px);
+    }
+
+    .conn-modal.is-open {
+      display: flex;
+    }
+
+    .conn-modal-card {
+      width: min(1320px, 96vw);
+      max-height: 92vh;
+      overflow: auto;
+      background: rgba(255, 253, 248, .97);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .conn-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, rgba(242, 237, 228, .65), rgba(255,255,255,0));
+    }
+
+    .conn-modal-title {
+      margin: 0;
+      font-size: .86rem;
+      font-weight: 700;
+      color: var(--head);
+      letter-spacing: .04em;
+      text-transform: uppercase;
+    }
+
+    .conn-modal-close {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+    }
+
+    .conn-modal-body {
+      padding: 16px 18px 18px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .conn-chart-wrap {
+      height: 560px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(255,255,255,.62);
+      padding: 10px;
+    }
+
+    #connGraph {
+      width: 100%;
+      height: 100%;
+    }
+
     @media (max-width: 1220px) {
       .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
@@ -251,6 +341,13 @@
     @media (max-width: 760px) {
       .shell { padding: 12px; }
       .navbar-shell { position: static; }
+      .conn-modal-card {
+        width: 100%;
+        max-height: 94vh;
+      }
+      .conn-chart-wrap {
+        height: 380px;
+      }
     }
   </style>
 </head>
@@ -266,8 +363,8 @@
       </div>
       <div class="nav-links">
         <a href="/">Home</a>
-        <a href="/dashboard">Overview</a>
-        <a class="active" href="/details">Details</a>
+        <a href="/dashboard{% if selected_pcap_id %}?pcap_id={{ selected_pcap_id|urlencode }}{% endif %}">Overview</a>
+        <a class="active" href="/details{% if selected_pcap_id %}?pcap_id={{ selected_pcap_id|urlencode }}{% endif %}">Details</a>
       </div>
     </div>
 
@@ -300,20 +397,20 @@
       <div class="section-label">IP Addresses</div>
       <div class="two-col">
         <div class="panel">
-          <div class="panel-head"><h2>External IPs</h2><span class="badge-soft" id="extN">0</span></div>
-          <div class="panel-body table-wrap">
-            <table>
-              <thead><tr><th>IP</th><th>Packets</th><th>Country</th><th>ISP</th></tr></thead>
-              <tbody id="extB"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="panel">
           <div class="panel-head"><h2>Internal IPs</h2><span class="badge-soft" id="intN">0</span></div>
           <div class="panel-body table-wrap">
             <table>
               <thead><tr><th>IP</th><th>Packets</th><th>Remarks</th></tr></thead>
               <tbody id="intB"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>External IPs</h2><span class="badge-soft" id="extN">0</span></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>IP</th><th>Packets</th><th>Country</th><th>City</th><th>Latitude</th><th>Longitude</th><th>ISP</th></tr></thead>
+              <tbody id="extB"></tbody>
             </table>
           </div>
         </div>
@@ -331,7 +428,7 @@
           </div>
         </div>
         <div class="panel">
-          <div class="panel-head"><h2>Malicious Ports</h2><span class="badge-soft badge-warn" id="portN">0</span></div>
+          <div class="panel-head"><h2>Ports Identified</h2><span class="badge-soft badge-warn" id="portN">0</span></div>
           <div class="panel-body table-wrap">
             <table>
               <thead><tr><th>Port</th><th>Protocol</th><th>Usage</th></tr></thead>
@@ -353,7 +450,7 @@
           </div>
         </div>
         <div class="panel">
-          <div class="panel-head"><h2>IOC - Malicious Domains</h2><span class="badge-soft badge-warn" id="iocDomN">0</span></div>
+          <div class="panel-head"><h2>Domains Identified</h2><span class="badge-soft badge-warn" id="iocDomN">0</span></div>
           <div class="panel-body table-wrap">
             <table>
               <thead><tr><th>Domain</th><th>Reason</th></tr></thead>
@@ -365,7 +462,7 @@
 
       <div class="two-col">
         <div class="panel">
-          <div class="panel-head"><h2>IOC - Malicious URLs</h2><span class="badge-soft badge-red" id="iocUrlN">0</span></div>
+          <div class="panel-head"><h2>URLs Identified</h2><span class="badge-soft badge-red" id="iocUrlN">0</span></div>
           <div class="panel-body table-wrap">
             <table>
               <thead><tr><th>Severity</th><th>URL</th><th>Method</th><th>Purpose</th></tr></thead>
@@ -405,6 +502,26 @@
     </div>
   </div>
 
+  <div class="conn-modal" id="connModal" aria-hidden="true">
+    <div class="conn-modal-card" role="dialog" aria-modal="true" aria-labelledby="connModalTitle">
+      <div class="conn-modal-head">
+        <h3 class="conn-modal-title" id="connModalTitle">Internal IP Connections</h3>
+        <button type="button" class="conn-modal-close" id="connModalClose">Close</button>
+      </div>
+      <div class="conn-modal-body">
+        <div class="dim" id="connModalSummary">Click an internal IP to load connection graph.</div>
+        <div class="conn-chart-wrap"><div id="connGraph"></div></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Peer IP</th><th>Type</th><th>Traffic</th><th>Country</th><th>City</th><th>ISP</th></tr></thead>
+            <tbody id="connGraphRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/vis-network@9.1.9/dist/vis-network.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -439,6 +556,51 @@
     function empty(cols) { return `<tr><td colspan="${cols}" class="dim">No data</td></tr>`; }
     async function api(url) { const r = await fetch(url); if (!r.ok) throw new Error(`Request failed: ${r.status}`); return r.json(); }
 
+    function isValidGeoPoint(latitude, longitude) {
+      const lat = Number(latitude);
+      const lon = Number(longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+      if (lat === 0 && lon === 0) return false;
+      return true;
+    }
+
+    function formatCoordinate(value, pairedValue) {
+      const numeric = Number(value);
+      const pairedNumeric = Number(pairedValue);
+      if (!Number.isFinite(numeric) || !Number.isFinite(pairedNumeric)) return '—';
+      if (numeric === 0 && pairedNumeric === 0) return '—';
+      return numeric.toFixed(5);
+    }
+
+    function getSelectedPcapId() {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('pcap_id') || '';
+    }
+
+    const countryDisplay = (function createCountryDisplay() {
+      let display = null;
+      try {
+        display = new Intl.DisplayNames(['en'], { type: 'region' });
+      } catch {
+        display = null;
+      }
+
+      return function toCountryName(value) {
+        const raw = String(value || '').trim();
+        if (!raw) return '—';
+
+        const code = raw.toUpperCase();
+        if (/^[A-Z]{2}$/.test(code) && display) {
+          const expanded = display.of(code);
+          if (expanded && expanded !== code) {
+            return `${expanded} (${code})`;
+          }
+        }
+
+        return raw;
+      };
+    })();
+
     function renderGeoMap(externalIps) {
       const map = L.map('map').setView([20, 0], 2);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -447,13 +609,13 @@
       }).addTo(map);
 
       const markers = (externalIps || [])
-        .filter((item) => Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)))
+        .filter((item) => isValidGeoPoint(item.latitude, item.longitude))
         .map((item) => ({
           lat: Number(item.latitude),
           lng: Number(item.longitude),
           count: Number(item.packet_count || 1),
           ip: item.ip || 'Unknown IP',
-          country: item.country || 'Unknown country',
+          country: countryDisplay(item.country || 'Unknown country'),
           isp: item.isp || 'Unknown ISP',
           city: item.city || item.country || 'Unknown location',
         }));
@@ -464,16 +626,46 @@
         return;
       }
 
+      const counts = markers.map((item) => Math.max(1, Number(item.count) || 1));
+      const minCount = Math.min(...counts);
+      const maxCount = Math.max(...counts);
+      const minLog = Math.log1p(minCount);
+      const maxLog = Math.log1p(maxCount);
+      const minRadius = 9;
+      const maxRadius = 24;
+
+      function normalizedRadius(count) {
+        const safeCount = Math.max(1, Number(count) || 1);
+        if (minLog === maxLog) {
+          return (minRadius + maxRadius) / 2;
+        }
+        const scaled = (Math.log1p(safeCount) - minLog) / (maxLog - minLog);
+        return minRadius + scaled * (maxRadius - minRadius);
+      }
+
+      function colorForCount(count) {
+        const safeCount = Math.max(1, Number(count) || 1);
+        if (minLog === maxLog) {
+          return '#fd7e14';
+        }
+        const scaled = (Math.log1p(safeCount) - minLog) / (maxLog - minLog);
+        if (scaled >= 0.7) return '#dc3545';
+        if (scaled >= 0.35) return '#fd7e14';
+        return '#ffc107';
+      }
+
       const bounds = [];
       markers.forEach((m) => {
-        const circle = L.circle([m.lat, m.lng], {
-          color: m.count > 250 ? '#dc3545' : m.count > 150 ? '#fd7e14' : '#ffc107',
-          fillColor: m.count > 250 ? '#dc3545' : m.count > 150 ? '#fd7e14' : '#ffc107',
-          fillOpacity: 0.5,
-          radius: Math.max(m.count * 900, 20000),
+        const markerColor = colorForCount(m.count);
+        const circle = L.circleMarker([m.lat, m.lng], {
+          color: markerColor,
+          fillColor: markerColor,
+          fillOpacity: 0.45,
+          radius: normalizedRadius(m.count),
+          weight: 2,
         }).addTo(map);
 
-        circle.bindPopup(`<b>${m.city}</b><br>IP: ${m.ip}<br>Country: ${m.country}<br>ISP: ${m.isp}<br>Packets: ${m.count}`);
+        circle.bindPopup(`<b>${m.city}</b><br>IP: ${m.ip}<br>City: ${m.city}<br>ISP: ${m.isp}<br>Latitude: ${m.lat.toFixed(5)}<br>Longitude: ${m.lng.toFixed(5)}<br>Packets: ${m.count}`);
         bounds.push([m.lat, m.lng]);
       });
 
@@ -558,11 +750,159 @@
     }
 
     let currentDetailsData = null;
+    let connGraphNetwork = null;
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function closeConnModal() {
+      const modal = $('connModal');
+      modal.classList.remove('is-open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+
+    async function showConnectionsForInternalIp(ip) {
+      const modal = $('connModal');
+      const summary = $('connModalSummary');
+      const rows = $('connGraphRows');
+      const pcapId = currentDetailsData?.file_id || getSelectedPcapId() || '';
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
+      summary.textContent = `Loading Elasticsearch connections for ${ip}...`;
+      rows.innerHTML = '<tr><td colspan="6" class="dim">Loading...</td></tr>';
+
+      const params = new URLSearchParams();
+      if (pcapId) params.set('pcap_id', pcapId);
+      const response = await api(`/api/pcap/internal/${encodeURIComponent(ip)}/connections?${params.toString()}`);
+      const edges = Array.isArray(response?.data) ? response.data : [];
+
+      summary.textContent = `${edges.length} peer connection(s) found for internal host ${ip}`;
+      if (edges.length === 0) {
+        rows.innerHTML = '<tr><td colspan="6" class="dim">No Elasticsearch connection data found for this internal IP.</td></tr>';
+        if (connGraphNetwork) {
+          connGraphNetwork.destroy();
+          connGraphNetwork = null;
+        }
+        $('connGraph').innerHTML = '';
+        return;
+      }
+
+      const maxTraffic = Math.max(...edges.map((item) => Number(item.internal_packet_count || 0)), 1);
+      const nodes = [
+        {
+          id: `internal:${ip}`,
+          label: ip,
+          title: `Internal IP: ${ip}`,
+          shape: 'dot',
+          size: 24,
+          color: {
+            background: '#167a61',
+            border: '#0f5b48',
+            highlight: { background: '#1c9274', border: '#0f5b48' },
+          },
+          font: { color: '#0d1b2a', face: 'IBM Plex Mono' },
+        },
+      ];
+
+      const graphEdges = [];
+      edges.forEach((item, index) => {
+        const peerIp = item.external_ip || `unknown-${index}`;
+        const traffic = Number(item.internal_packet_count || 0);
+        const edgeWeight = 1 + (traffic / maxTraffic) * 7;
+        const nodeSize = 12 + (traffic / maxTraffic) * 10;
+        const isInternalPeer = String(item.peer_type || '').toLowerCase() === 'internal';
+        const peerNodeId = `${isInternalPeer ? 'internal' : 'external'}:${peerIp}:${index}`;
+
+        nodes.push({
+          id: peerNodeId,
+          label: peerIp,
+          title: `${peerIp}\nType: ${isInternalPeer ? 'Internal' : 'External'}\nTraffic: ${traffic.toLocaleString()} packets`,
+          shape: 'dot',
+          size: nodeSize,
+          color: {
+            background: isInternalPeer ? '#b66a22' : '#0e7aa8',
+            border: isInternalPeer ? '#8d541b' : '#0a5e80',
+            highlight: { background: isInternalPeer ? '#d08432' : '#2b95c4', border: isInternalPeer ? '#8d541b' : '#0a5e80' },
+          },
+          font: { color: '#0d1b2a', face: 'IBM Plex Mono' },
+        });
+
+        graphEdges.push({
+          from: `internal:${ip}`,
+          to: peerNodeId,
+          width: edgeWeight,
+          color: { color: isInternalPeer ? 'rgba(182, 106, 34, 0.55)' : 'rgba(14, 122, 168, 0.55)', highlight: isInternalPeer ? '#b66a22' : '#0e7aa8' },
+          arrows: { to: { enabled: true, scaleFactor: 0.5 } },
+          smooth: { type: 'dynamic' },
+        });
+      });
+
+      const graphContainer = $('connGraph');
+      if (connGraphNetwork) {
+        connGraphNetwork.destroy();
+      }
+
+      connGraphNetwork = new vis.Network(graphContainer, { nodes, edges: graphEdges }, {
+        autoResize: true,
+        nodes: {
+          borderWidth: 2,
+          shadow: true,
+        },
+        edges: {
+          shadow: false,
+        },
+        interaction: {
+          hover: true,
+          navigationButtons: true,
+          keyboard: true,
+        },
+        physics: {
+          enabled: true,
+          barnesHut: {
+            springLength: 170,
+            springConstant: 0.028,
+            damping: 0.4,
+          },
+          stabilization: {
+            iterations: 160,
+          },
+        },
+        layout: {
+          improvedLayout: true,
+        },
+      });
+
+      rows.innerHTML = edges.map((item) => row(
+        [item.external_ip || '—', 'ip'],
+        [String(item.peer_type || 'external').toUpperCase(), 'dim'],
+        [item.internal_packet_count || 0],
+        [countryDisplay(item.country), 'dim'],
+        [item.city || '—', 'dim'],
+        [item.isp || '—', 'dim']
+      )).join('');
+    }
 
     function renderCurrentDetails() {
       const data = currentDetailsData || {};
-      renderTableRows('extB', data.external_ips || [], (item) => row([item.ip, 'ip'], [item.packet_count], [item.country || '—', 'dim'], [item.isp || '—', 'dim']), 4);
-      renderTableRows('intB', data.internal_ips || [], (item) => row([item.ip, 'ip'], [item.packet_count], [item.remarks || '—', 'dim']), 3);
+      renderTableRows('extB', data.external_ips || [], (item) => row(
+        [item.ip, 'ip'],
+        [item.packet_count],
+        [countryDisplay(item.country), 'dim'],
+        [item.city || '—', 'dim'],
+        [formatCoordinate(item.latitude, item.longitude), 'dim'],
+        [formatCoordinate(item.longitude, item.latitude), 'dim'],
+        [item.isp || '—', 'dim']
+      ), 7);
+      renderTableRows('intB', data.internal_ips || [], (item) => {
+        const ip = String(item.ip || '');
+        return `<tr><td><span class="ip-link" data-internal-ip="${escapeHtml(ip)}">${fmt(ip || '—')}</span></td><td>${fmt(item.packet_count)}</td><td class="dim">${fmt(item.remarks || '—')}</td></tr>`;
+      }, 3);
       renderTableRows('dnsB', data.dns_queries || [], (item) => row([item.domain, 'teal'], [item.record_type, 'dim'], [fmtTime(item.timestamp), 'dim']), 3);
       renderTableRows('iocDomB', data.ioc_domains || [], (item) => row([item.domain, 'warn'], [item.reason, 'dim']), 2);
       renderTableRows('iocUrlB', data.ioc_urls || [], (item) => {
@@ -615,7 +955,9 @@
     }
 
     async function loadDetails() {
-      const data = await api('/api/stats');
+      const pcapId = getSelectedPcapId();
+      const statsUrl = pcapId ? `/api/stats?pcap_id=${encodeURIComponent(pcapId)}` : '/api/stats';
+      const data = await api(statsUrl);
       currentDetailsData = data;
 
       $('extN').textContent = (data.external_ips || []).length;
@@ -636,6 +978,30 @@
 
     loadDetails().catch((error) => {
       console.error(error);
+    });
+
+    $('intB').addEventListener('click', (event) => {
+      const trigger = event.target.closest('[data-internal-ip]');
+      if (!trigger) return;
+      const ip = trigger.getAttribute('data-internal-ip');
+      if (!ip) return;
+      showConnectionsForInternalIp(ip).catch((error) => {
+        console.error(error);
+        $('connModalSummary').textContent = `Failed to load connections for ${ip}.`;
+        $('connGraphRows').innerHTML = '<tr><td colspan="6" class="dim">Unable to load Elasticsearch data.</td></tr>';
+      });
+    });
+
+    $('connModalClose').addEventListener('click', closeConnModal);
+    $('connModal').addEventListener('click', (event) => {
+      if (event.target.id === 'connModal') {
+        closeConnModal();
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        closeConnModal();
+      }
     });
   </script>
 </body>

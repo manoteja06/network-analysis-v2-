@@ -1,4 +1,5 @@
 Flask
 elasticsearch==8.13.0
+dpkt
 pyzeek
 maxminddb

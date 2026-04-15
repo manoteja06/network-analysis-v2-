@@ -27,7 +27,7 @@ app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024
 app.config['ALLOWED_EXTENSIONS'] = {'pcap', 'pcapng'}
 
 ES_HOST = os.getenv('ES_HOST', 'https://localhost:9200')
-ES_API_KEY = os.getenv('ELASTIC_API_KEY', 'api-key')
+ES_API_KEY = os.getenv('ELASTIC_API_KEY', 'dzJhT2o1MEJfOHZZQ0FTLXhadnA6TWwwWmlUOElRQ1MwcmpyZXF2ejBXdw==')
 ZEEK_BIN = os.getenv('ZEEK_BIN', shutil.which('zeek') or 'zeek')
 es = None
 
@@ -198,7 +198,31 @@ def search_pcap_by_isp_api(isp):
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+@app.route('/api/pcap/internal/<internal_ip>/connections')
+def get_internal_ip_connections(internal_ip):
+    """Get external IPs connected to a specific internal IP from Elasticsearch."""
+    try:
+        pcap_id = request.args.get('pcap_id') or None
+        limit = request.args.get('limit', default=50, type=int)
+        limit = max(1, min(limit, 200))
+
+        data = elastic.get_external_connections_for_internal_ip(internal_ip, pcap_id=pcap_id, max_results=limit)
+        return jsonify({
+            'success': True,
+            'internal_ip': internal_ip,
+            'pcap_id': pcap_id,
+            'total': len(data),
+            'graph': {
+                'nodes': [],
+                'edges': [],
+            },
+            'data': data,
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 if __name__ == '__main__':
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
     os.makedirs(app.config['ZEEK_LOGS_FOLDER'], exist_ok=True)
-    app.run(debug=True, use_reloader=False, port=8000)
+    app.run(debug=True, use_reloader=False, port=9000)

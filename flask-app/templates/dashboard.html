@@ -89,7 +89,7 @@
     .status-pill.disconnected { background: rgba(195, 77, 77, .12); color: #c34d4d; border-color: rgba(195, 77, 77, .18); }
 
     .grid { display: grid; gap: 16px; margin-top: 18px; }
-    .summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .summary-card {
       background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(242,237,228,.72)); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; overflow: hidden; position: relative;
     }
@@ -327,6 +327,21 @@
     };
 
     function fmt(v) { return (v === null || v === undefined || v === '') ? '—' : (typeof v === 'number' ? v.toLocaleString() : String(v)); }
+    function fmtDuration(seconds) {
+      const totalSeconds = Math.max(0, Number(seconds) || 0);
+      if (!Number.isFinite(totalSeconds)) return '—';
+
+      const wholeSeconds = Math.floor(totalSeconds);
+      const hours = Math.floor(wholeSeconds / 3600);
+      const minutes = Math.floor((wholeSeconds % 3600) / 60);
+      const secs = wholeSeconds % 60;
+
+      const parts = [];
+      if (hours > 0) parts.push(`${hours}h`);
+      if (minutes > 0) parts.push(`${minutes}m`);
+      if (secs > 0 || parts.length === 0) parts.push(`${secs}s`);
+      return parts.join(' ');
+    }
     function fmtTime(v) {
       if (!v) return '—';
       try {
@@ -373,16 +388,14 @@
     function renderSummary(summary, stats) {
       const cards = [
         { title: 'File Name', value: summary.file_name || stats.file_name || '—' },
-        { title: 'File ID', value: summary.file_id || stats.file_id || '—' },
         { title: 'PCAP Packets', value: fmt(summary.total_packets ?? stats.total_packets ?? 0) },
         { title: 'Connections', value: fmt(summary.total_connections ?? stats.total_connections ?? 0) },
         { title: 'Bytes', value: `${(((Number(summary.total_bytes) || Number(stats.total_bytes) || 0) / 1024)).toFixed(2)} KB` },
-        { title: 'Duration', value: summary.duration_seconds != null ? `${summary.duration_seconds}s` : '—' },
+        { title: 'Duration', value: summary.duration_seconds != null ? fmtDuration(summary.duration_seconds) : '—' },
         { title: 'Start UTC', value: fmtTime(summary.start_time_utc || stats.start_time_utc) },
         { title: 'End UTC', value: fmtTime(summary.end_time_utc || stats.end_time_utc) },
         { title: 'Infected Host', value: summary.infected_host || stats.infected_host || '—' },
         { title: 'Hostname', value: summary.hostname || stats.hostname || '—' },
-        { title: 'Malware Type', value: summary.malware_type || stats.malware_type || '—' },
       ];
       $('summaryCards').innerHTML = cards.map((item) => `<div class="summary-card"><div class="title">${item.title}</div><div class="value">${fmt(item.value)}</div>${item.sub ? `<div class="sub">${fmt(item.sub)}</div>` : ''}</div>`).join('');
     }

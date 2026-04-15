@@ -8,13 +8,14 @@ import subprocess
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from geo_ip import enrich_external_ips_with_geo
-import elastic
-
+import dpkt
 try:
     import pyzeek
 except Exception:
     pyzeek = None
+
+from geo_ip import enrich_external_ips_with_geo
+import elastic
 
 
 def allowed_file(filename, allowed_extensions):
@@ -353,36 +354,21 @@ def _get_exact_pcap_packet_count(upload_folder, pcap_id):
     if not pcap_path:
         return None
 
-    capinfos_bin = subprocess.run(['which', 'capinfos'], capture_output=True, text=True).stdout.strip()
-    if capinfos_bin:
-        try:
-            result = subprocess.run([capinfos_bin, '-M', '-c', pcap_path], capture_output=True, text=True, timeout=30)
-            if result.returncode == 0:
-                for line in result.stdout.splitlines():
-                    if 'Number of packets:' in line:
-                        value = line.split(':', 1)[1].strip().replace(',', '')
-                        try:
-                            return int(value)
-                        except ValueError:
-                            parts = value.split()
-                            if not parts:
-                                continue
-                            base = float(parts[0])
-                            if len(parts) == 1:
-                                return int(base)
-                            suffix = parts[1].lower()
-                            multipliers = {
-                                'k': 1_000,
-                                'm': 1_000_000,
-                                'g': 1_000_000_000,
-                                't': 1_000_000_000_000,
-                            }
-                            multiplier = multipliers.get(suffix, 1)
-                            return int(base * multiplier)
-        except Exception:
-            pass
+    try:
+        with open(pcap_path, 'rb') as handle:
+            try:
+                reader = dpkt.pcap.Reader(handle)
+            except (ValueError, dpkt.dpkt.NeedData):
+                handle.seek(0)
+                reader = dpkt.pcapng.Reader(handle)
 
-    return None
+            packet_count = 0
+            for _ in reader:
+                packet_count += 1
+
+            return packet_count
+    except Exception:
+        return None
 
 
 def _capture_logs_for(zeek_logs_folder, pcap_id):
@@ -444,7 +430,55 @@ def _build_external_ip_connections(conn_logs):
     return result
 
 
-def _prepare_elastic_data(pcap_id, file_name, external_ips, external_ip_connections):
+def _build_internal_connections(conn_logs):
+    internal_connections = defaultdict(lambda: defaultdict(int))
+
+    for log in conn_logs:
+        origin = _pick_value(log, 'id.orig_h', 'orig_h', 'source')
+        destination = _pick_value(log, 'id.resp_h', 'resp_h', 'destination')
+        conn_packets = int(log.get('orig_pkts') or 0) + int(log.get('resp_pkts') or 0)
+        if conn_packets <= 0:
+            conn_packets = 1
+
+        if origin and destination and _is_private_ip(origin) and _is_private_ip(destination):
+            internal_connections[str(origin)][str(destination)] += conn_packets
+
+    rows = []
+    for internal_ip, peers in internal_connections.items():
+        for connected_ip, count in sorted(peers.items(), key=lambda x: x[1], reverse=True):
+            rows.append({
+                'internal_ip': internal_ip,
+                'connected_ip': connected_ip,
+                'packet_count': count,
+                'connection_type': 'internal',
+            })
+
+    return rows
+
+
+def _normalize_external_geo_rows(external_ips):
+    normalized = []
+    for item in external_ips or []:
+        row = dict(item)
+        try:
+            lat = float(row.get('latitude')) if row.get('latitude') is not None else None
+            lon = float(row.get('longitude')) if row.get('longitude') is not None else None
+        except (TypeError, ValueError):
+            lat = None
+            lon = None
+
+        if lat is not None and lon is not None and lat == 0.0 and lon == 0.0:
+            lat = None
+            lon = None
+
+        row['latitude'] = lat
+        row['longitude'] = lon
+        normalized.append(row)
+
+    return normalized
+
+
+def _prepare_elastic_data(pcap_id, file_name, external_ips, external_ip_connections, internal_connections):
     enriched_external_ips = []
     
     for ext_ip_obj in external_ips:
@@ -466,7 +500,8 @@ def _prepare_elastic_data(pcap_id, file_name, external_ips, external_ip_connecti
     return {
         'pcap_id': pcap_id,
         'pcap_filename': file_name,
-        'external_ips': enriched_external_ips
+        'external_ips': enriched_external_ips,
+        'internal_connections': internal_connections,
     }
 
 
@@ -631,17 +666,20 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         for ip, count in external_ip_counts.most_common()
     ]
     external_ips = enrich_external_ips_with_geo(external_ips)
+    external_ips = _normalize_external_geo_rows(external_ips)
     
     
     external_ip_connections = _build_external_ip_connections(conn_logs)
-    elastic_data = _prepare_elastic_data(pcap_id, file_name, external_ips, external_ip_connections)
+    internal_connections = _build_internal_connections(conn_logs)
+    elastic_data = _prepare_elastic_data(pcap_id, file_name, external_ips, external_ip_connections, internal_connections)
     
     
     try:
         elastic.index_pcap_analysis(
             pcap_id=elastic_data['pcap_id'],
             pcap_filename=elastic_data['pcap_filename'],
-            external_ips=elastic_data['external_ips']
+            external_ips=elastic_data['external_ips'],
+            internal_connections=elastic_data['internal_connections']
         )
     except Exception as e:
         print(f"Warning: Failed to index to Elasticsearch: {e}")
