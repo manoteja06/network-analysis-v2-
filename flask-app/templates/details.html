@@ -513,7 +513,7 @@
         <div class="conn-chart-wrap"><div id="connGraph"></div></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Peer IP</th><th>Type</th><th>Traffic</th><th>Country</th><th>City</th><th>ISP</th></tr></thead>
+            <thead><tr><th>Peer IP</th><th>Type</th><th>Traffic</th><th>Country</th><th>City</th><th>ISP</th><th>Hostname</th><th>OS</th><th>Open Ports</th></tr></thead>
             <tbody id="connGraphRows"></tbody>
           </table>
         </div>
@@ -775,7 +775,7 @@
       modal.classList.add('is-open');
       modal.setAttribute('aria-hidden', 'false');
       summary.textContent = `Loading Elasticsearch connections for ${ip}...`;
-      rows.innerHTML = '<tr><td colspan="6" class="dim">Loading...</td></tr>';
+      rows.innerHTML = '<tr><td colspan="9" class="dim">Loading...</td></tr>';
 
       const params = new URLSearchParams();
       if (pcapId) params.set('pcap_id', pcapId);
@@ -784,7 +784,7 @@
 
       summary.textContent = `${edges.length} peer connection(s) found for internal host ${ip}`;
       if (edges.length === 0) {
-        rows.innerHTML = '<tr><td colspan="6" class="dim">No Elasticsearch connection data found for this internal IP.</td></tr>';
+        rows.innerHTML = '<tr><td colspan="9" class="dim">No Elasticsearch connection data found for this internal IP.</td></tr>';
         if (connGraphNetwork) {
           connGraphNetwork.destroy();
           connGraphNetwork = null;
@@ -884,7 +884,10 @@
         [item.internal_packet_count || 0],
         [countryDisplay(item.country), 'dim'],
         [item.city || '—', 'dim'],
-        [item.isp || '—', 'dim']
+        [item.isp || '—', 'dim'],
+        [item.nmap?.hostname || '—', 'dim'],
+        [item.nmap?.os || '—', 'dim break'],
+        [(Array.isArray(item.nmap?.open_ports) && item.nmap.open_ports.length ? item.nmap.open_ports.join(', ') : '—'), 'dim break']
       )).join('');
     }
 
@@ -988,7 +991,7 @@
       showConnectionsForInternalIp(ip).catch((error) => {
         console.error(error);
         $('connModalSummary').textContent = `Failed to load connections for ${ip}.`;
-        $('connGraphRows').innerHTML = '<tr><td colspan="6" class="dim">Unable to load Elasticsearch data.</td></tr>';
+        $('connGraphRows').innerHTML = '<tr><td colspan="9" class="dim">Unable to load Elasticsearch data.</td></tr>';
       });
     });
 

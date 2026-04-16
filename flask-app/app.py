@@ -1,11 +1,16 @@
 from flask import Flask, render_template, request, jsonify
 import hashlib
+import ipaddress
 import os
 import shutil
 
 from elasticsearch import Elasticsearch
 from werkzeug.utils import secure_filename
 import urllib3
+try:
+    import nmap
+except Exception:
+    nmap = None
 
 from zeek_analysis import (
     allowed_file,
@@ -30,6 +35,8 @@ ES_HOST = os.getenv('ES_HOST', 'https://localhost:9200')
 ES_API_KEY = os.getenv('ELASTIC_API_KEY', 'dzJhT2o1MEJfOHZZQ0FTLXhadnA6TWwwWmlUOElRQ1MwcmpyZXF2ejBXdw==')
 ZEEK_BIN = os.getenv('ZEEK_BIN', shutil.which('zeek') or 'zeek')
 es = None
+_NMAP_SCANNER = None
+_NMAP_CACHE = {}
 
 try:
     es_kwargs = {
@@ -47,6 +54,110 @@ try:
     elastic.create_pcap_index()
 except Exception as e:
     print(f'Warning: Could not create Elasticsearch index: {e}')
+
+
+def _is_scanable_external_ipv4(ip):
+    try:
+        ip_obj = ipaddress.ip_address(str(ip))
+        return (
+            ip_obj.version == 4
+            and not ip_obj.is_private
+            and not ip_obj.is_loopback
+            and not ip_obj.is_multicast
+            and not ip_obj.is_link_local
+            and not ip_obj.is_reserved
+        )
+    except Exception:
+        return False
+
+
+def _get_nmap_scanner():
+    global _NMAP_SCANNER
+    if _NMAP_SCANNER is not None:
+        return _NMAP_SCANNER
+
+    if nmap is None:
+        return None
+
+    try:
+        _NMAP_SCANNER = nmap.PortScanner()
+    except Exception:
+        _NMAP_SCANNER = None
+    return _NMAP_SCANNER
+
+
+def _scan_external_ip_with_nmap(ip):
+    if ip in _NMAP_CACHE:
+        return _NMAP_CACHE[ip]
+
+    default_result = {
+        'hostname': None,
+        'os': None,
+        'open_ports': [],
+        'status': 'not_scanned',
+    }
+
+    if not _is_scanable_external_ipv4(ip):
+        result = {**default_result, 'status': 'skipped'}
+        _NMAP_CACHE[ip] = result
+        return result
+
+    scanner = _get_nmap_scanner()
+    if scanner is None:
+        result = {**default_result, 'status': 'nmap_unavailable'}
+        _NMAP_CACHE[ip] = result
+        return result
+
+    try:
+        scan_data = scanner.scan(
+            hosts=str(ip),
+            arguments='-Pn -sV -O --open --host-timeout 15s --max-retries 1',
+        )
+    except Exception:
+        try:
+            scan_data = scanner.scan(
+                hosts=str(ip),
+                arguments='-Pn -sV --open --host-timeout 12s --max-retries 1',
+            )
+        except Exception as error:
+            result = {**default_result, 'status': 'error', 'error': str(error)}
+            _NMAP_CACHE[ip] = result
+            return result
+
+    host = (((scan_data or {}).get('scan') or {}).get(str(ip)) or {})
+    hostnames = host.get('hostnames') or []
+    hostname = next((item.get('name') for item in hostnames if item.get('name')), None)
+
+    os_match = None
+    for match in (host.get('osmatch') or []):
+        name = match.get('name')
+        if name:
+            accuracy = match.get('accuracy')
+            os_match = f"{name} ({accuracy}%)" if accuracy else name
+            break
+
+    open_ports = []
+    for proto in ('tcp', 'udp'):
+        for port, details in (host.get(proto) or {}).items():
+            if str((details or {}).get('state', '')).lower() != 'open':
+                continue
+            service = (details or {}).get('name') or ''
+            product = (details or {}).get('product') or ''
+            version = (details or {}).get('version') or ''
+            description = ' '.join(part for part in [service, product, version] if part).strip()
+            if description:
+                open_ports.append(f'{port}/{proto} ({description})')
+            else:
+                open_ports.append(f'{port}/{proto}')
+
+    result = {
+        'hostname': hostname,
+        'os': os_match,
+        'open_ports': sorted(open_ports),
+        'status': 'ok',
+    }
+    _NMAP_CACHE[ip] = result
+    return result
 
 
 
@@ -207,16 +318,29 @@ def get_internal_ip_connections(internal_ip):
         limit = max(1, min(limit, 200))
 
         data = elastic.get_external_connections_for_internal_ip(internal_ip, pcap_id=pcap_id, max_results=limit)
+        enriched_data = []
+        for item in data:
+            row = dict(item)
+            is_external_peer = str(row.get('peer_type') or '').lower() == 'external'
+            peer_ip = row.get('external_ip')
+            row['nmap'] = _scan_external_ip_with_nmap(peer_ip) if is_external_peer and peer_ip else {
+                'hostname': None,
+                'os': None,
+                'open_ports': [],
+                'status': 'skipped',
+            }
+            enriched_data.append(row)
+
         return jsonify({
             'success': True,
             'internal_ip': internal_ip,
             'pcap_id': pcap_id,
-            'total': len(data),
+            'total': len(enriched_data),
             'graph': {
                 'nodes': [],
                 'edges': [],
             },
-            'data': data,
+            'data': enriched_data,
         })
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
