@@ -4,3 +4,9 @@ dpkt
 pyzeek
 maxminddb
 python-nmap
+ipwhois
+requests
+nvdlib
+dnspython
+pydnsbl
+python-whois

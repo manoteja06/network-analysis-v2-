@@ -422,7 +422,12 @@ def _build_external_ip_connections(conn_logs):
     for external_ip, internal_dict in external_to_internal.items():
         result[external_ip] = {
             'internal_ips': [
-                {'ip': internal_ip, 'packet_count': count}
+                {
+                    'ip': internal_ip,
+                    'internal_ip_connected': internal_ip,
+                    'packet_count': count,
+                    'packets': count,
+                }
                 for internal_ip, count in sorted(internal_dict.items(), key=lambda x: x[1], reverse=True)
             ]
         }
@@ -661,28 +666,17 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         reverse=True,
     )[:10]
 
+    file_name = file_name or _get_uploaded_file_name(upload_folder, pcap_id)
+    exact_pcap_packets = _get_exact_pcap_packet_count(upload_folder, pcap_id)
+
     external_ips = [
         {'ip': ip, 'packet_count': count, 'country': None, 'isp': None}
         for ip, count in external_ip_counts.most_common()
     ]
     external_ips = enrich_external_ips_with_geo(external_ips)
     external_ips = _normalize_external_geo_rows(external_ips)
-    
-    
-    external_ip_connections = _build_external_ip_connections(conn_logs)
+
     internal_connections = _build_internal_connections(conn_logs)
-    elastic_data = _prepare_elastic_data(pcap_id, file_name, external_ips, external_ip_connections, internal_connections)
-    
-    
-    try:
-        elastic.index_pcap_analysis(
-            pcap_id=elastic_data['pcap_id'],
-            pcap_filename=elastic_data['pcap_filename'],
-            external_ips=elastic_data['external_ips'],
-            internal_connections=elastic_data['internal_connections']
-        )
-    except Exception as e:
-        print(f"Warning: Failed to index to Elasticsearch: {e}")
     
     internal_ips = [
         {'ip': ip, 'packet_count': count, 'remarks': 'Internal host'}
@@ -716,10 +710,8 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         protocol_text = str(protocol_value).strip() if protocol_value is not None else ''
         source_text = str(source_value).strip() if source_value is not None else ''
 
-        
-        if not protocol_text or protocol_text.lower() in {'unknown', '-', 'n/a'}:
-            if source_text and source_text.lower() not in {'unknown', '-', 'n/a'}:
-                protocol_text = source_text
+        if source_text and source_text.lower() not in {'unknown', '-', 'n/a'}:
+            protocol_text = source_text
 
         file_payloads.append({
             'filename': _pick_value(log, 'filename', 'fuid', 'name') or 'unknown',
@@ -759,9 +751,6 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         destination = _pick_value(log, 'id.resp_h', 'resp_h', 'destination') or 'unknown'
         service = _pick_value(log, 'service', 'proto') or 'unknown'
         attack_flow.append(f'{origin} -> {destination} ({service})')
-
-    file_name = file_name or _get_uploaded_file_name(upload_folder, pcap_id)
-    exact_pcap_packets = _get_exact_pcap_packet_count(upload_folder, pcap_id)
 
     
     aligned_dns_queries = sum(1 for log in dns_logs if str(log.get('opcode_name') or '').lower() != 'netbios-query')
@@ -803,6 +792,7 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
         'recent_connections': recent_connections,
         'external_ips': external_ips,
         'internal_ips': internal_ips,
+        'internal_connections': internal_connections,
         'dns_queries': dns_queries,
         'ioc_ips': ioc_ips,
         'ioc_domains': ioc_domains,
@@ -828,6 +818,94 @@ def build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id=None):
             'attack_flow': attack_flow,
         },
     }
+
+
+def index_capture_documents(upload_folder, zeek_logs_folder, pcap_id):
+    stats = build_dashboard_stats(upload_folder, zeek_logs_folder, pcap_id)
+    if not stats.get('file_id'):
+        return False, 'No capture data available'
+
+    logs = _capture_logs_for(zeek_logs_folder, stats['file_id'])
+    conn_logs = logs.get('conn') or []
+    external_ip_connections = _build_external_ip_connections(conn_logs)
+    internal_connections = _build_internal_connections(conn_logs)
+    elastic_data = _prepare_elastic_data(
+        stats['file_id'],
+        stats.get('file_name'),
+        stats.get('external_ips') or [],
+        external_ip_connections,
+        internal_connections,
+    )
+
+    try:
+        elastic.index_pcap_analysis(
+            pcap_id=elastic_data['pcap_id'],
+            pcap_filename=elastic_data['pcap_filename'],
+            external_ips=elastic_data['external_ips'],
+            internal_connections=elastic_data['internal_connections'],
+        )
+    except Exception as e:
+        print(f"Warning: Failed to index PCAP analysis to Elasticsearch: {e}")
+
+    try:
+        ioc_domain_rows = [
+            {'domain': item.get('domain'), 'reason': item.get('reason')}
+            for item in (stats.get('ioc_domains') or [])
+            if item.get('domain')
+        ]
+        ioc_url_rows = [
+            {'url': item.get('url'), 'method': item.get('method'), 'purpose': item.get('purpose')}
+            for item in (stats.get('ioc_urls') or [])
+            if item.get('url')
+        ]
+
+        elastic.index_dns_activity(
+            pcap_id=stats['file_id'],
+            pcap_filename=stats.get('file_name'),
+            dns_queries=stats.get('dns_queries') or [],
+            domains_identified=ioc_domain_rows,
+            urls_identified=ioc_url_rows,
+            dns_domains=stats.get('dns_domains') or [],
+            url_domains=stats.get('url_domains') or [],
+            ssl_servers=stats.get('ssl_servers') or [],
+        )
+    except Exception as e:
+        print(f"Warning: Failed to index DNS to Elasticsearch: {e}")
+
+    try:
+        metadata_payload = {
+            'capture_summary': {
+                'file_name': stats.get('file_name'),
+                'pcap_packets': stats.get('exact_pcap_packets') if stats.get('exact_pcap_packets') is not None else 0,
+                'connections': stats.get('total_connections') or 0,
+                'bytes_kb': round((stats.get('total_bytes') or 0) / 1024, 2) if stats.get('total_bytes') else 0,
+                'duration_seconds': stats.get('duration_seconds'),
+                'start_utc': stats.get('start_time_utc'),
+                'end_utc': stats.get('end_time_utc'),
+                'infected_host': stats.get('infected_host'),
+                'hostname': stats.get('hostname'),
+            },
+            'network_traffic_breakdown': {
+                'transport': stats.get('transport_breakdown') or [],
+                'application': stats.get('application_breakdown') or [],
+                'direction': stats.get('direction_breakdown') or [],
+            },
+            'protocols': stats.get('protocols') or [],
+            'ports': stats.get('ports') or [],
+            'user_agents': stats.get('user_agents') or [],
+            'ftp_session': stats.get('ftp_session') or {},
+            'malware_type': stats.get('malware_type') or 'Suspicious network activity',
+        }
+
+        elastic.index_metadata(
+            file_id=stats['file_id'],
+            file_name=stats.get('file_name'),
+            metadata_payload=metadata_payload,
+        )
+    except Exception as e:
+        print(f"Warning: Failed to index metadata to Elasticsearch: {e}")
+
+    return True, 'Indexed capture documents'
 
 
 RECENT_CONN_LIMIT = 150

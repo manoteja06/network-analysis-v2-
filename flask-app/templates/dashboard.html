@@ -203,6 +203,7 @@
       </div>
       <div class="nav-links">
         <a href="/">Home</a>
+        <a href="/captures">Captures</a>
         <a class="active" href="/dashboard">Overview</a>
         <a href="/details">Details</a>
       </div>
@@ -232,14 +233,6 @@
         <div class="panel-body">
           <div id="summaryCards" class="summary-grid"></div>
         </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Attack Flow</h2>
-          <span class="badge-soft" id="flowBadge">0 hops</span>
-        </div>
-        <div class="panel-body"><div id="flow"></div></div>
       </div>
 
       <div class="panel">
@@ -370,6 +363,10 @@
     function row(...cols) { return '<tr>' + cols.map(([v, c]) => `<td class="${c || ''}">${fmt(v)}</td>`).join('') + '</tr>'; }
     function empty(cols) { return `<tr><td colspan="${cols}" class="dim">No data</td></tr>`; }
     async function api(url) { const r = await fetch(url); if (!r.ok) throw new Error(`Request failed: ${r.status}`); return r.json(); }
+    function getSelectedPcapId() {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('pcap_id') || '';
+    }
     function buildColors(count, palette) { const result = []; let seed = 0; while (result.length < count) { result.push((palette && palette[result.length]) || `hsl(${Math.round((seed * 137.508) % 360)}, 62%, 48%)`); seed += 1; } return result; }
     function createLegend(chart, containerId) {
       const container = $(containerId);
@@ -377,15 +374,45 @@
       container.innerHTML = chart.data.labels.map((label, index) => `<div class="legend-item"><span class="legend-color" style="background:${colors[index]}"></span><span>${label}</span></div>`).join('');
     }
 
+    const barOptions = {
+      responsive: true,
+      maintainAspectRatio: false,
+      indexAxis: 'y',
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (context) => ` ${context.formattedValue}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          grid: { color: 'rgba(31, 39, 51, .05)' },
+          ticks: { font: { family: "'IBM Plex Mono', monospace", size: 10 } },
+        },
+        y: {
+          grid: { display: false },
+          ticks: { font: { family: "'IBM Plex Mono', monospace", size: 10 } },
+        },
+      },
+    };
+
     const transportChart = new Chart($('transportChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
-    const applicationChart = new Chart($('applicationChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
+    const applicationChart = new Chart($('applicationChart'), { type: 'bar', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderRadius: 4, barPercentage: 0.7, categoryPercentage: 0.8 }] }, options: barOptions });
     const directionChart = new Chart($('directionChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
-    const dnsChart = new Chart($('dnsChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
-    const urlChart = new Chart($('urlChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
-    const sslChart = new Chart($('sslChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
+    const dnsChart = new Chart($('dnsChart'), { type: 'bar', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderRadius: 4, barPercentage: 0.7, categoryPercentage: 0.8 }] }, options: barOptions });
+    const urlChart = new Chart($('urlChart'), { type: 'bar', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderRadius: 4, barPercentage: 0.7, categoryPercentage: 0.8 }] }, options: barOptions });
+    const sslChart = new Chart($('sslChart'), { type: 'bar', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderRadius: 4, barPercentage: 0.7, categoryPercentage: 0.8 }] }, options: barOptions });
     const timeSeriesChart = new Chart($('timeSeriesChart'), { type: 'line', data: { labels: [], datasets: [{ label: 'Packets', data: [], borderColor: '#0e7aa8', backgroundColor: 'rgba(14, 122, 168, .12)', fill: true, tension: .35, pointRadius: 3, pointHoverRadius: 5, pointBorderWidth: 2, pointBackgroundColor: '#fffdf8', pointBorderColor: '#0e7aa8' }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 10, minRotation: 0, maxRotation: 0, maxAlignment: 'center' } }, y: { beginAtZero: true, grid: { color: 'rgba(31, 39, 51, .07)' } } } } });
 
     function renderSummary(summary, stats) {
+      if (stats && stats.db_unavailable) {
+        $('summaryCards').innerHTML = '<div class="dim">Capture summary is unavailable because Elasticsearch is not connected.</div>';
+        return;
+      }
+
       const cards = [
         { title: 'File Name', value: summary.file_name || stats.file_name || '—' },
         { title: 'PCAP Packets', value: fmt(summary.total_packets ?? stats.total_packets ?? 0) },
@@ -398,12 +425,6 @@
         { title: 'Hostname', value: summary.hostname || stats.hostname || '—' },
       ];
       $('summaryCards').innerHTML = cards.map((item) => `<div class="summary-card"><div class="title">${item.title}</div><div class="value">${fmt(item.value)}</div>${item.sub ? `<div class="sub">${fmt(item.sub)}</div>` : ''}</div>`).join('');
-    }
-
-    function renderFlow(flow) {
-      const items = Array.isArray(flow) ? flow : [];
-      $('flowBadge').textContent = `${items.length} hops`;
-      $('flow').innerHTML = items.length ? items.map((step, index) => `${index > 0 ? '<span class="me-1">→</span>' : ''}<span class="badge-soft me-1">${fmt(step)}</span>`).join('') : '<span class="dim">No attack flow data</span>';
     }
 
     function renderRecentConnectionsPage(payload) {
@@ -455,10 +476,11 @@
     }
 
     async function loadDashboardData() {
-      const data = await api('/api/stats');
+      const selectedPcapId = getSelectedPcapId();
+      const statsUrl = selectedPcapId ? `/api/stats?pcap_id=${encodeURIComponent(selectedPcapId)}` : '/api/stats';
+      const data = await api(statsUrl);
       const summary = data.summary || {};
       renderSummary(summary, data);
-      renderFlow(summary.attack_flow || data.attack_flow || []);
 
       await loadRecentConnections(1);
 
@@ -513,7 +535,6 @@
     loadDashboardData().catch((error) => {
       console.error(error);
       $('summaryCards').innerHTML = '<div class="dim">Unable to load dashboard data.</div>';
-      $('flow').innerHTML = '<span class="dim">Unable to load dashboard data.</span>';
       $('recentConnections').innerHTML = '<tr><td colspan="8" class="dim">No data available.</td></tr>';
     });
 

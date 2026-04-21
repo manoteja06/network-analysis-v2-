@@ -161,3 +161,23 @@ def enrich_external_ips_with_geo(external_ips, mmdb_path=None, asn_mmdb_path=Non
 		enriched.append(row)
 
 	return enriched
+
+
+def build_external_ip_geo_payload(geo_data=None, whois_data=None):
+	geo = geo_data if isinstance(geo_data, dict) else {}
+	whois = whois_data if isinstance(whois_data, dict) else {}
+
+	return {
+		'country': geo.get('country') or whois.get('country'),
+		'city': geo.get('city') or whois.get('city'),
+		'latitude': geo.get('latitude'),
+		'longitude': geo.get('longitude'),
+		'isp': geo.get('isp') or whois.get('asn_description') or whois.get('network_name'),
+		'asn': whois.get('asn'),
+		'asn_registry': whois.get('asn_registry'),
+	}
+
+
+def lookup_external_ip_geo_payload(ip, whois_data=None, mmdb_path=None, asn_mmdb_path=None):
+	geo = lookup_ip_geolocation(ip, mmdb_path=mmdb_path, asn_mmdb_path=asn_mmdb_path) or {}
+	return build_external_ip_geo_payload(geo_data=geo, whois_data=whois_data)

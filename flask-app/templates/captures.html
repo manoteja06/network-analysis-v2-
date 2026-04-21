@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Captures Library</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+  <style>
+    :root {
+      --bg: #f6f3ed;
+      --surface: #fffdf8;
+      --surface-2: #f2ede4;
+      --border: #ded7cb;
+      --text: #1e2630;
+      --muted: #6d7684;
+      --head: #101723;
+      --accent: #0e7aa8;
+      --accent-2: #167a61;
+      --shadow: 0 18px 40px rgba(17, 24, 39, .06);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: 'IBM Plex Sans', sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(14, 122, 168, 0.12), transparent 28%),
+        radial-gradient(circle at top right, rgba(22, 122, 97, 0.08), transparent 22%),
+        linear-gradient(180deg, #fbfaf6 0%, var(--bg) 100%);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: .26;
+      background-image:
+        linear-gradient(rgba(255,255,255,.55) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.5) 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 85%);
+    }
+
+    .shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 18px 22px 28px;
+    }
+
+    .navbar-shell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 18px;
+      background: rgba(255, 253, 248, .86);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      position: sticky;
+      top: 12px;
+      z-index: 100;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+      color: white;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 10px 24px rgba(14, 122, 168, .25);
+      flex-shrink: 0;
+    }
+
+    .brand-copy h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--head);
+    }
+
+    .brand-copy p {
+      margin: 2px 0 0;
+      font-size: .82rem;
+      color: var(--muted);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .nav-links a {
+      text-decoration: none;
+      color: var(--text);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      font-weight: 600;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+    }
+
+    .nav-links a:hover, .nav-links a.active {
+      transform: translateY(-1px);
+      box-shadow: var(--shadow);
+      background: rgba(14, 122, 168, .08);
+      color: var(--accent);
+      border-color: rgba(14, 122, 168, .22);
+    }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 18px 0 0;
+      padding: 14px 16px;
+      background: rgba(255, 253, 248, .88);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .status-label {
+      font-size: .7rem;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .status-copy {
+      font-size: .96rem;
+      font-weight: 600;
+      color: var(--head);
+      line-height: 1.4;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: .84rem;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+
+    .status-pill.connected {
+      background: rgba(22, 122, 97, .12);
+      color: #167a61;
+      border-color: rgba(22, 122, 97, .18);
+    }
+
+    .status-pill.disconnected {
+      background: rgba(195, 77, 77, .12);
+      color: #c34d4d;
+      border-color: rgba(195, 77, 77, .18);
+    }
+
+    .pcap-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+
+    .pcap-ref-card {
+      background: rgba(255, 253, 248, .92);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+      text-decoration: none;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .pcap-ref-card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(14, 122, 168, .4);
+      background: #fff;
+    }
+
+    .ref-title {
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--head);
+      margin-bottom: 12px;
+      line-height: 1.4;
+      word-break: break-all;
+    }
+
+    .ref-stat {
+      font-size: 0.77rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-family: 'IBM Plex Mono', monospace;
+      letter-spacing: 0.02em;
+    }
+
+    .pagination-controls {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 16px;
+      margin-top: 32px;
+    }
+
+    .btn-soft {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      font-weight: 600;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      text-decoration: none;
+      transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-soft:hover {
+      transform: translateY(-1px);
+      box-shadow: var(--shadow);
+      background: #fff;
+      color: var(--text);
+    }
+
+    @media (max-width: 760px) {
+      .shell { padding: 12px; }
+      .navbar-shell { position: static; }
+      .status-bar { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="navbar-shell">
+      <div class="brand">
+        <div class="brand-mark"><i class="bi bi-shield-lock-fill"></i></div>
+        <div class="brand-copy">
+          <h1>Network Traffic Analysis</h1>
+          <p>Search and browse uploaded captures</p>
+        </div>
+      </div>
+      <div class="nav-links">
+        <a href="/">Home</a>
+        <a class="active" href="/captures">Captures</a>
+        <a href="/dashboard">Overview</a>
+        <a href="/details">Details</a>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div>
+        <div class="status-label">Elasticsearch Status</div>
+        <div class="status-copy">{{ elastic_message }}</div>
+      </div>
+      <div class="status-pill {% if elastic_connected %}connected{% else %}disconnected{% endif %}">
+        {% if elastic_connected %}
+        <i class="bi bi-check-circle-fill"></i>
+        <span>Connected</span>
+        {% else %}
+        <i class="bi bi-x-circle-fill"></i>
+        <span>Not Connected</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="d-flex align-items-center justify-content-between mt-4 mb-2 gap-3 flex-wrap">
+      <h2 style="font-size: 1.5rem; font-weight: 700; margin: 0; color: var(--head);">Captures Library</h2>
+      <div style="flex: 1; max-width: 400px; margin: 0 24px; min-width: 220px;">
+        <div class="input-group">
+          <span class="input-group-text bg-white border-end-0" style="border-radius: 12px 0 0 12px;"><i class="bi bi-search"></i></span>
+          <input type="text" id="libSearch" class="form-control border-start-0" placeholder="Search by filename..." style="border-radius: 0 12px 12px 0; border: 1px solid var(--border); box-shadow: none;">
+        </div>
+      </div>
+      <span class="status-pill connected" id="totalPcapsBadge" style="margin-top:0;">Loading...</span>
+    </div>
+
+    <div id="pcapGrid" class="pcap-grid"></div>
+
+    <div class="pagination-controls" id="gridPagination" style="display:none;">
+      <button class="btn-soft" id="prevPageBtn" disabled><i class="bi bi-chevron-left"></i> Prev</button>
+      <span id="pageInfo" style="font-size: 0.85rem; color: var(--muted); font-weight: 500;">Page 1</span>
+      <button class="btn-soft" id="nextPageBtn">Next <i class="bi bi-chevron-right"></i></button>
+    </div>
+  </div>
+
+  <script>
+    let currentPage = 1;
+    const perPage = 12;
+    let searchQuery = '';
+    const libSearch = document.getElementById('libSearch');
+
+    function formatCaptureSize(sizeBytes) {
+      const size = Number(sizeBytes || 0);
+      if (size > 1024 * 1024) {
+        return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+      }
+      if (size > 1024) {
+        return `${(size / 1024).toFixed(1)} KB`;
+      }
+      return `${size} B`;
+    }
+
+    async function loadPcapGrid(page = 1) {
+      try {
+        const response = await fetch(`/api/pcaps?page=${page}&per_page=${perPage}&search=${encodeURIComponent(searchQuery)}`);
+        const data = await response.json();
+
+        currentPage = data.pagination?.page || 1;
+        document.getElementById('totalPcapsBadge').textContent = `${data.pagination?.total || 0} captures`;
+
+        const grid = document.getElementById('pcapGrid');
+        if (!data.data || !data.data.length) {
+          grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 40px; color: var(--muted); background: rgba(255,255,255,0.5); border-radius: 16px; border: 1px dashed var(--border);">No captures found.</div>';
+          document.getElementById('gridPagination').style.display = 'none';
+          return;
+        }
+
+        grid.innerHTML = data.data.map((pcap) => {
+          const duration = pcap.duration != null ? `${pcap.duration}s` : '';
+          const packets = pcap.packets != null ? pcap.packets : '';
+          return `
+            <a href="/dashboard?pcap_id=${encodeURIComponent(pcap.pcap_id || '')}" class="pcap-ref-card">
+              <div class="ref-title">${String(pcap.filename || '')}</div>
+              <div class="ref-stat">Size: ${formatCaptureSize(pcap.size)}</div>
+              ${packets !== '' ? `<div class="ref-stat">Packets: ${packets}</div>` : ''}
+              ${duration !== '' ? `<div class="ref-stat">Duration: ${duration}</div>` : ''}
+            </a>
+          `;
+        }).join('');
+
+        const totalPages = data.pagination?.total_pages || 1;
+        document.getElementById('gridPagination').style.display = totalPages > 1 ? 'flex' : 'none';
+        document.getElementById('pageInfo').textContent = `Page ${data.pagination?.page || 1} of ${totalPages}`;
+        document.getElementById('prevPageBtn').disabled = (data.pagination?.page || 1) <= 1;
+        document.getElementById('nextPageBtn').disabled = (data.pagination?.page || 1) >= totalPages;
+      } catch (error) {
+        console.error('Could not load captures library', error);
+      }
+    }
+
+    document.getElementById('prevPageBtn').addEventListener('click', () => {
+      loadPcapGrid(currentPage - 1).catch(() => {});
+    });
+
+    document.getElementById('nextPageBtn').addEventListener('click', () => {
+      loadPcapGrid(currentPage + 1).catch(() => {});
+    });
+
+    let searchTimeout = null;
+    if (libSearch) {
+      libSearch.addEventListener('input', (e) => {
+        clearTimeout(searchTimeout);
+        searchTimeout = setTimeout(() => {
+          searchQuery = String(e.target.value || '').trim();
+          loadPcapGrid(1).catch(() => {});
+        }, 300);
+      });
+    }
+
+    loadPcapGrid().catch(() => {});
+  </script>
+</body>
+</html>

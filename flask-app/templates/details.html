@@ -363,6 +363,7 @@
       </div>
       <div class="nav-links">
         <a href="/">Home</a>
+        <a href="/captures">Captures</a>
         <a href="/dashboard{% if selected_pcap_id %}?pcap_id={{ selected_pcap_id|urlencode }}{% endif %}">Overview</a>
         <a class="active" href="/details{% if selected_pcap_id %}?pcap_id={{ selected_pcap_id|urlencode }}{% endif %}">Details</a>
       </div>
@@ -513,8 +514,33 @@
         <div class="conn-chart-wrap"><div id="connGraph"></div></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Peer IP</th><th>Type</th><th>Traffic</th><th>Country</th><th>City</th><th>ISP</th><th>Hostname</th><th>OS</th><th>Open Ports</th></tr></thead>
+            <thead><tr><th>Peer IP</th><th>Type</th><th>Traffic</th><th>Country</th><th>City</th><th>ISP</th><th>Hostname</th><th>OS</th><th>Open Ports</th><th>Filtered Ports</th></tr></thead>
             <tbody id="connGraphRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="conn-modal" id="extModal" aria-hidden="true">
+    <div class="conn-modal-card" role="dialog" aria-modal="true" aria-labelledby="extModalTitle">
+      <div class="conn-modal-head">
+        <h3 class="conn-modal-title" id="extModalTitle">External IP Intelligence</h3>
+        <button type="button" class="conn-modal-close" id="extModalClose">Close</button>
+      </div>
+      <div class="conn-modal-body">
+        <div class="dim" id="extModalSummary">Click an external IP to load intelligence details.</div>
+        <div id="extModalGeo" class="summary-grid"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Open Ports</th><th>Filtered Ports</th><th>Hostnames</th><th>OS Guess</th><th>Scan Status</th></tr></thead>
+            <tbody id="extModalNmapSummary"></tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Port</th><th>Proto</th><th>Service</th><th>Product</th><th>Version</th><th>CPE</th><th>Vulnerabilities</th></tr></thead>
+            <tbody id="extModalServices"></tbody>
           </table>
         </div>
       </div>
@@ -526,7 +552,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
 
-    function fmt(v) { return (v === null || v === undefined || v === '') ? '—' : (typeof v === 'number' ? v.toLocaleString() : String(v)); }
+    function fmt(v) { return (v === null || v === undefined || v === '') ? '' : (typeof v === 'number' ? v.toLocaleString() : String(v)); }
     function fmtTime(v) {
       if (!v) return '—';
       try {
@@ -587,7 +613,7 @@
 
       return function toCountryName(value) {
         const raw = String(value || '').trim();
-        if (!raw) return '—';
+        if (!raw) return '';
 
         const code = raw.toUpperCase();
         if (/^[A-Z]{2}$/.test(code) && display) {
@@ -767,6 +793,12 @@
       modal.setAttribute('aria-hidden', 'true');
     }
 
+    function closeExtModal() {
+      const modal = $('extModal');
+      modal.classList.remove('is-open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+
     async function showConnectionsForInternalIp(ip) {
       const modal = $('connModal');
       const summary = $('connModalSummary');
@@ -784,7 +816,7 @@
 
       summary.textContent = `${edges.length} peer connection(s) found for internal host ${ip}`;
       if (edges.length === 0) {
-        rows.innerHTML = '<tr><td colspan="9" class="dim">No Elasticsearch connection data found for this internal IP.</td></tr>';
+        rows.innerHTML = '<tr><td colspan="10" class="dim">No Elasticsearch connection data found for this internal IP.</td></tr>';
         if (connGraphNetwork) {
           connGraphNetwork.destroy();
           connGraphNetwork = null;
@@ -887,14 +919,194 @@
         [item.isp || '—', 'dim'],
         [item.nmap?.hostname || '—', 'dim'],
         [item.nmap?.os || '—', 'dim break'],
-        [(Array.isArray(item.nmap?.open_ports) && item.nmap.open_ports.length ? item.nmap.open_ports.join(', ') : '—'), 'dim break']
+        [(Array.isArray(item.nmap?.open_ports) && item.nmap.open_ports.length ? item.nmap.open_ports.join(', ') : '—'), 'dim break'],
+        [(Array.isArray(item.nmap?.filtered_ports) && item.nmap.filtered_ports.length ? item.nmap.filtered_ports.join(', ') : '—'), 'dim break']
       )).join('');
+    }
+
+    async function showDetailsForExternalIp(ip) {
+      const modal = $('extModal');
+      const summary = $('extModalSummary');
+      const geo = $('extModalGeo');
+      const nmapSummary = $('extModalNmapSummary');
+      const servicesRows = $('extModalServices');
+
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
+      summary.textContent = `Loading intelligence for ${ip}...`;
+      geo.innerHTML = '';
+      nmapSummary.innerHTML = '<tr><td colspan="5" class="dim">Loading...</td></tr>';
+      servicesRows.innerHTML = '<tr><td colspan="7" class="dim">Loading...</td></tr>';
+
+      const response = await api(`/api/external-ip/${encodeURIComponent(ip)}/details`);
+      const data = response?.data || {};
+      const geoInfo = data.geo || {};
+      const whoisInfo = data.whois || {};
+      const networkInfo = data.network || {};
+      const reverseDns = data.reverse_dns || {};
+      const domainInfo = data.domain || {};
+      const dnsblInfo = data.dnsbl || {};
+      const nmapInfo = data.nmap || {};
+      const ownerInfo = whoisInfo.owner_info || {};
+      const roleContacts = ownerInfo.role_contacts || {};
+
+      const roleContactSummary = (roleName) => {
+        const role = roleContacts[roleName] || {};
+        const names = Array.isArray(role.names) ? role.names : [];
+        const emails = Array.isArray(role.emails) ? role.emails : [];
+        const phones = Array.isArray(role.phones) ? role.phones : [];
+        const values = [
+          names.length ? names[0] : null,
+          emails.length ? emails[0] : null,
+          phones.length ? phones[0] : null,
+        ].filter(Boolean);
+        return values.length ? values.join(' | ') : '—';
+      };
+
+      const roleList = Array.isArray(ownerInfo.roles) && ownerInfo.roles.length
+        ? ownerInfo.roles.join(', ')
+        : '—';
+
+      summary.textContent = `Intel for ${data.ip || ip}`;
+      const hasValue = (value) => {
+        if (value === null || value === undefined) {
+          return false;
+        }
+        if (Array.isArray(value)) {
+          return value.length > 0;
+        }
+        return String(value).trim() !== '';
+      };
+
+      const renderCard = (label, value) => `
+        <div class="summary-card">
+          <div class="title">${escapeHtml(label)}</div>
+          <div class="value">${escapeHtml(fmt(value))}</div>
+        </div>
+      `;
+
+      const cards = [];
+      const addCard = (label, value) => {
+        if (hasValue(value)) {
+          cards.push(renderCard(label, value));
+        }
+      };
+
+      const renderContactCard = (label, fields) => {
+        const rows = fields.filter(Boolean);
+        if (!rows.length) {
+          return;
+        }
+        cards.push(`
+          <div class="summary-card">
+            <div class="title">${escapeHtml(label)}</div>
+            <div class="value contact-card">
+              ${rows.join('')}
+            </div>
+          </div>
+        `);
+      };
+
+      const roleContactCard = (roleName, label, includeMailbox = false) => {
+        const role = roleContacts[roleName] || {};
+        const names = Array.isArray(role.names) ? role.names.filter(Boolean) : [];
+        const emails = Array.isArray(role.emails) ? role.emails.filter(Boolean) : [];
+        const phones = Array.isArray(role.phones) ? role.phones.filter(Boolean) : [];
+        const addresses = Array.isArray(role.addresses) ? role.addresses.filter(Boolean) : [];
+        if (includeMailbox && ownerInfo['abuse-mailbox'] && !emails.includes(ownerInfo['abuse-mailbox'])) {
+          emails.unshift(ownerInfo['abuse-mailbox']);
+        }
+
+        const rows = [];
+        if (names.length) {
+          rows.push(`<div><span class="dim">Name:</span> ${escapeHtml(names[0])}</div>`);
+        }
+        if (emails.length) {
+          rows.push(`<div><span class="dim">Email:</span> ${escapeHtml(emails[0])}</div>`);
+        }
+        if (phones.length) {
+          rows.push(`<div><span class="dim">Mobile:</span> ${escapeHtml(phones[0])}</div>`);
+        }
+        if (addresses.length) {
+          rows.push(`<div><span class="dim">Address:</span><br>${addresses.map((value) => escapeHtml(value)).join('<br>')}</div>`);
+        }
+        if (!rows.length) {
+          return;
+        }
+        renderContactCard(label, rows);
+      };
+
+      addCard('Country', countryDisplay(geoInfo.country));
+      addCard('City', geoInfo.city);
+      addCard('Latitude', geoInfo.latitude);
+      addCard('Longitude', geoInfo.longitude);
+      addCard('ISP', geoInfo.isp);
+      addCard('ASN', geoInfo.asn);
+      addCard('Network Owner', networkInfo.owner || whoisInfo.asn_description);
+      addCard('Network CIDR', networkInfo.cidr || whoisInfo.cidr);
+      addCard('WHOIS Assigned', networkInfo.assigned || whoisInfo.assigned);
+      addCard('Reverse DNS', reverseDns.name);
+      addCard('Company Website', domainInfo.website || domainInfo.domain);
+      if (domainInfo.tld) {
+        addCard('TLD', `${domainInfo.tld.toUpperCase()} (${domainInfo.tld_type || 'TLD'})`);
+      }
+      addCard('Registrar', domainInfo.registrar);
+
+      roleContactCard('abuse', 'Abuse details', true);
+      roleContactCard('administrative', 'Administrative details');
+      roleContactCard('technical', 'Technical details');
+      roleContactCard('registrant', 'Registrant details');
+
+      addCard('WHOIS Roles', roleList);
+      addCard('Org Name', ownerInfo['org-name']);
+      addCard('Blacklist Check', dnsblInfo.listed ? `Listed (${dnsblInfo.total_listings || 0})` : `Not listed (${dnsblInfo.total_listings || 0})`);
+
+      geo.innerHTML = cards.join('');
+
+      nmapSummary.innerHTML = row(
+        [(Array.isArray(nmapInfo.open_ports) && nmapInfo.open_ports.length ? nmapInfo.open_ports.join(', ') : '—'), 'break'],
+        [(Array.isArray(nmapInfo.filtered_ports) && nmapInfo.filtered_ports.length ? nmapInfo.filtered_ports.join(', ') : '—'), 'break'],
+        [(Array.isArray(nmapInfo.hostnames) && nmapInfo.hostnames.length ? nmapInfo.hostnames.join(', ') : (nmapInfo.hostname || '—')), 'break'],
+        [nmapInfo.os || '—', 'break'],
+        [nmapInfo.status || '—', 'dim']
+      );
+
+      const services = Array.isArray(nmapInfo.services) ? nmapInfo.services : [];
+      servicesRows.innerHTML = services.length
+        ? services.map((svc) => {
+            const vulns = Array.isArray(svc.vulnerabilities) ? svc.vulnerabilities : [];
+            const vulnCell = vulns.length
+              ? vulns.map((v) => {
+                  const cveId = escapeHtml(v.cve_id || 'CVE');
+                  const sev = escapeHtml(v.severity || 'N/A');
+                  const url = escapeHtml(v.url || '#');
+                  return `<a href="${url}" target="_blank" rel="noopener noreferrer">${cveId}</a> <span class="dim">(${sev})</span>`;
+                }).join('<br>')
+              : (() => {
+                  const lookup = svc.vulnerability_lookup || {};
+                  const status = escapeHtml(lookup.status || 'no_matches');
+                  const query = escapeHtml(lookup.query || 'n/a');
+                  const error = lookup.error ? `<br><span class="red">${escapeHtml(lookup.error)}</span>` : '';
+                  return `<span class="dim">No CVEs (${status})</span><br><span class="dim">Query: ${query}</span>${error}`;
+                })();
+
+            return row(
+              [svc.port || '—', 'warn'],
+              [svc.protocol || '—', 'dim'],
+              [svc.service || '—', 'teal'],
+              [svc.product || '—', 'break'],
+              [svc.version || '—', 'dim break'],
+              [svc.cpe || '—', 'dim break'],
+              [vulnCell, 'dim break']
+            );
+          }).join('')
+        : '<tr><td colspan="7" class="dim">No service/version details available.</td></tr>';
     }
 
     function renderCurrentDetails() {
       const data = currentDetailsData || {};
       renderTableRows('extB', data.external_ips || [], (item) => row(
-        [item.ip, 'ip'],
+        [`<span class="ip-link" data-external-ip="${escapeHtml(String(item.ip || ''))}">${escapeHtml(fmt(item.ip || '—'))}</span>`, 'ip'],
         [item.packet_count],
         [countryDisplay(item.country), 'dim'],
         [item.city || '—', 'dim'],
@@ -991,19 +1203,39 @@
       showConnectionsForInternalIp(ip).catch((error) => {
         console.error(error);
         $('connModalSummary').textContent = `Failed to load connections for ${ip}.`;
-        $('connGraphRows').innerHTML = '<tr><td colspan="9" class="dim">Unable to load Elasticsearch data.</td></tr>';
+        $('connGraphRows').innerHTML = '<tr><td colspan="10" class="dim">Unable to load Elasticsearch data.</td></tr>';
+      });
+    });
+
+    $('extB').addEventListener('click', (event) => {
+      const trigger = event.target.closest('[data-external-ip]');
+      if (!trigger) return;
+      const ip = trigger.getAttribute('data-external-ip');
+      if (!ip) return;
+      showDetailsForExternalIp(ip).catch((error) => {
+        console.error(error);
+        $('extModalSummary').textContent = `Failed to load details for ${ip}.`;
+        $('extModalNmapSummary').innerHTML = '<tr><td colspan="5" class="dim">Unable to load external IP details.</td></tr>';
+        $('extModalServices').innerHTML = '<tr><td colspan="6" class="dim">Unable to load service data.</td></tr>';
       });
     });
 
     $('connModalClose').addEventListener('click', closeConnModal);
+    $('extModalClose').addEventListener('click', closeExtModal);
     $('connModal').addEventListener('click', (event) => {
       if (event.target.id === 'connModal') {
         closeConnModal();
       }
     });
+    $('extModal').addEventListener('click', (event) => {
+      if (event.target.id === 'extModal') {
+        closeExtModal();
+      }
+    });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         closeConnModal();
+        closeExtModal();
       }
     });
   </script>
